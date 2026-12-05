@@ -344,6 +344,20 @@ export class Session {
         return ts >= this.floor
       })
       if (!fresh.length) return
+
+      // Temporary diagnostic: distinguish a bodyless receipt from a real message.
+      this.shapeLogged = (this.shapeLogged || 0) + 1
+      if (this.shapeLogged <= 30) {
+        const m = fresh[0]
+        void recordEvent({
+          type: 'shape',
+          message:
+            `kind=${kind} keys=${Object.keys(m).join(',')} | message=${m.message ? Object.keys(m.message).join(',') : 'NONE'}` +
+            ` | jid=${m.key?.remoteJid || '?'} fromMe=${Boolean(m.key?.fromMe)}`,
+          sessionId: this.id,
+        }).catch(() => {})
+      }
+
       await Promise.allSettled(
         fresh
           .filter((msg) => {
