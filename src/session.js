@@ -49,19 +49,58 @@ export class Session {
      * and never silently skips one.
      */
     this.watermark = 0
+    /** Newest message we have seen, used to ask WhatsApp for what came after. */
+    this.lastKey = null
+    this.lastTs = 0
+    this.flushTimer = null
+  }
+
+  /**
+   * Ask the phone for messages it has not pushed to this device yet.
+   * Everything you send from the paired phone arrives through this sync path,
+   * so polling it is what turns "eventually" into "shortly".
+   */
+  async flushHistory(count = 25) {
+    if (!this.lastKey || !this.sock?.user) return { ok: false, reason: 'no reference message yet' }
+    try {
+      await this.sock.fetchMessageHistory(count, this.lastKey, this.lastTs)
+      return { ok: true, requestedFrom: this.lastTs }
+    } catch (err) {
+      return { ok: false, reason: err?.message || String(err) }
+    }
+  }
+
+  #startFlushLoop(seconds) {
+    clearInterval(this.flushTimer)
+    if (!seconds) return
+    this.flushTimer = setInterval(() => {
+      if (this.status !== 'open' || this.restarting) return
+      void this.flushHistory()
+    }, seconds * 1000)
   }
 
   async #loadWatermark() {
-    const { rows } = await query('select last_seen_at from bots where id = $1', [this.id])
-    const stored = rows[0]?.last_seen_at ? Number(rows[0].last_seen_at) : 0
+    const { rows } = await query(
+      'select last_seen_at, last_msg_id, last_msg_jid from bots where id = $1',
+      [this.id]
+    )
+    const row = rows[0] || {}
     // First run: do not answer the whole chat history.
-    this.watermark = stored || Date.now()
+    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now()
+    // Survives a restart, so on-demand history can be requested straight away.
+    if (row.last_msg_id && row.last_msg_jid) {
+      this.lastKey = { remoteJid: row.last_msg_jid, fromMe: false, id: row.last_msg_id }
+      this.lastTs = Number(row.last_seen_at) || 0
+    }
   }
 
-  async #advanceWatermark(ts) {
+  async #advanceWatermark(ts, msg) {
     if (!ts || ts <= this.watermark) return
     this.watermark = ts
-    await query('update bots set last_seen_at = $1 where id = $2', [ts, this.id]).catch(() => {})
+    await query(
+      'update bots set last_seen_at = $1, last_msg_id = coalesce($2, last_msg_id), last_msg_jid = coalesce($3, last_msg_jid) where id = $4',
+      [ts, msg?.key?.id || null, msg?.key?.remoteJid || null, this.id]
+    ).catch(() => {})
   }
 
   #seen(id) {
@@ -194,6 +233,7 @@ export class Session {
         this.connectedAt = Date.now()
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
+        this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 20))
         void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 
@@ -229,7 +269,14 @@ export class Session {
           this.handler
             .handleMessage(msg)
             .catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
-            .finally(() => this.#advanceWatermark(Number(msg.messageTimestamp || 0) * 1000))
+            .finally(() => {
+              const ts = Number(msg.messageTimestamp || 0) * 1000
+              this.#advanceWatermark(ts, msg)
+              if (ts >= this.lastTs) {
+                this.lastTs = ts
+                this.lastKey = { remoteJid: msg.key.remoteJid, fromMe: Boolean(msg.key.fromMe), id: msg.key.id }
+              }
+            })
         )
       )
     }
@@ -329,6 +376,7 @@ export class Session {
 
   async stop() {
     this.stopped = true
+    clearInterval(this.flushTimer)
     const old = this.sock
     this.sock = null
     this.status = 'idle'

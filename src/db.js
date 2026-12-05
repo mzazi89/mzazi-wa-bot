@@ -49,6 +49,8 @@ create table if not exists bots (
 );
 create unique index if not exists bots_owner_phone on bots (owner_id, phone);
 alter table bots add column if not exists last_seen_at bigint;
+alter table bots add column if not exists last_msg_id text;
+alter table bots add column if not exists last_msg_jid text;
 create index if not exists bots_owner on bots (owner_id);
 
 create table if not exists bot_settings (

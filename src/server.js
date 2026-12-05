@@ -231,6 +231,15 @@ export async function createApp() {
     }
   })
 
+  /** Owner diagnostic: ask WhatsApp for anything it has not pushed yet. */
+  app.post('/api/admin/flush', async (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+    const bot = manager.list()[0]
+    if (!bot) return res.status(400).json({ error: 'No bot is paired.' })
+    res.json(await manager.get(bot.id).flushHistory())
+  })
+
   // ── feature pages (account, bots, plans, admin, announcements) ────────────
   mountRoutes(app, { manager, guard })
 
