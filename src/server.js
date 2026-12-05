@@ -128,6 +128,20 @@ export async function startServer() {
     log(`data directory: ${config.dataDir} (${manager.sessions.size} session(s))`)
   })
 
+  // Render's free plan sleeps a service after 15 minutes without inbound HTTP,
+  // which kills the WhatsApp socket. Point SELF_URL at the public URL to keep it
+  // awake; the request travels through Render's router, so it counts as traffic.
+  if (process.env.SELF_URL) {
+    const url = `${process.env.SELF_URL.replace(/\/$/, '')}/api/health`
+    const everyMs = Math.max(1, Number(process.env.SELF_PING_MINUTES || 10)) * 60_000
+    setInterval(() => {
+      fetch(url)
+        .then((r) => { if (!r.ok) log(`self-ping: HTTP ${r.status}`) })
+        .catch((err) => log('self-ping failed:', err?.message || err))
+    }, everyMs).unref?.()
+    log(`self-ping every ${everyMs / 60_000}m -> ${url}`)
+  }
+
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, async () => {
       log(`${signal} received — closing sockets`)
