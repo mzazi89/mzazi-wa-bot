@@ -9,7 +9,11 @@ import { isCommand, runCommand } from './commands.js'
  * Builds the message handler bound to one socket.
  * Kept separate from bot.js so it can be driven by tests with a real socket.
  */
-export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
+export function createHandler({ sock, startedAt = Date.now(), label = '', options = {} }) {
+  const prefix = options.prefix ?? config.prefix
+  const readMessages = options.readMessages ?? config.readMessages
+  const sendPresence = options.sendPresence ?? config.sendPresence
+  const respondToGroups = options.respondToGroups ?? true
   // IDs of messages this bot sent, so a reply of ours can never be treated as a
   // command (e.g. ".echo .ping" in your own chat).
   const sentIds = new Set()
@@ -59,6 +63,11 @@ export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
       return
     }
 
+    if (isJidGroup(jid) && !respondToGroups) {
+      recordInbound({ ...base, action: 'ignored: groups disabled in this bot settings' })
+      return
+    }
+
     const isGroup = isJidGroup(jid)
     const lag = base.lagMs === null ? 'unknown' : `${base.lagMs} ms`
     log(
@@ -66,9 +75,9 @@ export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
         `[delivery lag ${lag}]: "${text.slice(0, 60)}"`
     )
 
-    const { command, args, rest } = parseCommand(text, config.prefix)
+    const { command, args, rest } = parseCommand(text, prefix)
     if (!command) {
-      recordInbound({ ...base, action: `ignored: no "${config.prefix}" prefix` })
+      recordInbound({ ...base, action: `ignored: no "${prefix}" prefix` })
       return
     }
 
@@ -91,10 +100,10 @@ export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
     // Each of these is a separate round trip to WhatsApp.
     // Guard the optional socket methods: during a reconnect Baileys can hand
     // back a socket without them, and a decorative call must never break a reply.
-    if (config.readMessages && !isGroup && typeof sock.readMessages === 'function') {
+    if (readMessages && !isGroup && typeof sock.readMessages === 'function') {
       void Promise.resolve(sock.readMessages([msg.key])).catch(() => {})
     }
-    if (config.sendPresence && typeof sock.sendPresenceUpdate === 'function') {
+    if (sendPresence && typeof sock.sendPresenceUpdate === 'function') {
       void Promise.resolve(sock.sendPresenceUpdate('composing', jid)).catch(() => {})
     }
 
@@ -120,7 +129,7 @@ export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
         await reply(`Sorry, "${command}" failed: ${err?.message || 'unknown error'}`).catch(() => {})
       })
 
-    if (config.sendPresence && typeof sock.sendPresenceUpdate === 'function') {
+    if (sendPresence && typeof sock.sendPresenceUpdate === 'function') {
       void Promise.resolve(sock.sendPresenceUpdate('paused', jid)).catch(() => {})
     }
 

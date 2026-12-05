@@ -100,6 +100,21 @@ Sessions reload on boot, so a redeploy or restart does not force anyone to pair 
 | `POST` | `/api/sessions/:id/restart` | Rebuild that socket, request a fresh code |
 | `DELETE` | `/api/sessions/:id` | Unlink the device and delete the stored credentials |
 
+### Pages
+
+The dashboard is one HTML shell with a sidebar and a hash router; every page is a view module in
+`src/web/assets/`.
+
+| Area | Routes |
+| --- | --- |
+| User | `#/dashboard`, `#/bots`, `#/pair`, `#/bots/:id`, `#/bots/:id/console`, `#/bots/:id/settings`, `#/commands`, `#/plans`, `#/profile`, `#/security` |
+| Admin (`role: admin`) | `#/admin`, `#/admin/users`, `#/admin/sessions`, `#/admin/pairing-logs`, `#/admin/payments`, `#/admin/announcements`, `#/admin/settings`, `#/admin/logs` |
+| Public (no sign-in needed) | `#/features`, `#/docs`, `#/faq`, `#/support`, `#/privacy`, `#/terms` |
+
+The first account registered on a fresh deployment becomes the administrator and sees the admin
+group in the sidebar. Every page renders loading, empty and error states; the bot console and the
+log page poll and clean up their timers when you navigate away.
+
 ### Accounts
 
 Sign up with a username and password; the first account is always allowed, later ones
@@ -237,7 +252,9 @@ src/session.js      one WhatsApp account: socket, pairing, lock, watchdog
 src/manager.js      loads, persists and watches every session
 src/server.js       HTTP API + serves the dashboard
 src/auth.js         accounts, scrypt hashing, sessions, password reset, rate limits
-src/web/index.html  the pairing page (no build step, no CDN)
+src/web/index.html  shell: auth screens + sidebar layout (no build step, no CDN)
+src/web/assets/     router, views for user, admin and public pages
+src/routes.js       account, plans, admin and announcement endpoints
 src/bot.js          socket, pairing-code login, reconnect, dispatch
 src/handler.js      message filter, command parsing, reply + error handling
 src/version.js      cached WhatsApp Web version (skips a fetch on every connect)

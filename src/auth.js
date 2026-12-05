@@ -80,7 +80,16 @@ function validate({ username, password }) {
   }
 }
 
-const publicUser = (u) => ({ id: u.id, username: u.username, email: u.email || null, createdAt: u.createdAt })
+const publicUser = (u) => ({
+  id: u.id,
+  username: u.username,
+  email: u.email || null,
+  role: u.role || 'user',
+  plan: u.plan || 'free',
+  suspended: Boolean(u.suspended),
+  createdAt: u.createdAt,
+  lastLoginAt: u.lastLoginAt || null,
+})
 
 // ── rate limiting ───────────────────────────────────────────────────────────
 function throttle(key, max = 8, windowMs = 10 * 60 * 1000) {
@@ -117,7 +126,12 @@ export async function signup({ username, password, email }, ip = '') {
     email: email || '',
     salt,
     hash,
+    // Whoever registers first owns the instance.
+    role: users.size === 0 ? 'admin' : 'user',
+    plan: 'free',
+    suspended: false,
     createdAt: Date.now(),
+    lastLoginAt: null,
   }
   users.set(user.id, user)
   await persistUsers()
@@ -138,7 +152,12 @@ export async function login({ username, password }, ip = '') {
   if (!(await verifyPassword(password || '', user))) {
     throw Object.assign(new Error('Wrong username or password.'), { status: 401 })
   }
+  if (user.suspended) {
+    throw Object.assign(new Error('This account is suspended. Contact the administrator.'), { status: 403 })
+  }
 
+  user.lastLoginAt = Date.now()
+  await persistUsers()
   clearThrottle(`login:${ip}:${name}`)
 
   const token = newToken()
@@ -251,5 +270,51 @@ async function sendResetEmail(user, link) {
 }
 
 export const userCount = () => users.size
+
+// ── account management (profile, security, admin) ───────────────────────────
+export function findUser(id) {
+  const user = users.get(id)
+  return user ? publicUser(user) : null
+}
+
+export function listUsers() {
+  return [...users.values()].map(publicUser).sort((a, b) => a.createdAt - b.createdAt)
+}
+
+export async function updateUser(id, patch) {
+  const user = users.get(id)
+  if (!user) throw Object.assign(new Error('Account not found.'), { status: 404 })
+  if (patch.email !== undefined) user.email = String(patch.email).slice(0, 160)
+  if (patch.role && ['admin', 'user'].includes(patch.role)) user.role = patch.role
+  if (patch.suspended !== undefined) user.suspended = Boolean(patch.suspended)
+  if (patch.plan) user.plan = patch.plan
+  await persistUsers()
+  return publicUser(user)
+}
+
+export async function changePassword(id, { current, next }, ip = '') {
+  throttle(`password:${ip}`, 6)
+  const user = users.get(id)
+  if (!user) throw Object.assign(new Error('Account not found.'), { status: 404 })
+  if (!(await verifyPassword(current || '', user))) {
+    throw Object.assign(new Error('Current password is wrong.'), { status: 401 })
+  }
+  if ((next || '').length < MIN_PASSWORD) {
+    throw Object.assign(new Error(`Password must be at least ${MIN_PASSWORD} characters.`), { status: 400 })
+  }
+  const { salt, hash } = await hashPassword(next)
+  user.salt = salt
+  user.hash = hash
+  await persistUsers()
+
+  // Keep the caller signed in, drop every other device.
+  for (const [key, record] of sessions) if (record.userId === user.id) sessions.delete(key)
+  await persistSessions()
+  return publicUser(user)
+}
+
+export function activeSessionCount(userId) {
+  return [...sessions.values()].filter((s) => s.userId === userId).length
+}
 
 export const authInternals = { MIN_PASSWORD, RESET_TTL_MS, SESSION_TTL_MS }

@@ -9,6 +9,8 @@ import makeWASocket, {
 import pino from 'pino'
 import { createHandler } from './handler.js'
 import { getWaVersion } from './version.js'
+import { getSettings } from './settings.js'
+import { recordEvent } from './eventLog.js'
 import { log } from './logger.js'
 
 const baileysLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'error' })
@@ -130,8 +132,10 @@ export class Session {
       maxMsgRetryCount: 3,
     })
 
+    const settings = await getSettings(this.id)
+
     this.sock = socket
-    this.handler = createHandler({ sock: socket, startedAt: Date.now(), label: this.id })
+    this.handler = createHandler({ sock: socket, startedAt: Date.now(), label: this.id, options: settings })
 
     socket.ev.on('creds.update', saveCreds)
 
@@ -157,6 +161,7 @@ export class Session {
         this.connectedAt = Date.now()
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
+        void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 
       if (connection === 'close') {
@@ -221,6 +226,7 @@ export class Session {
       this.pairingCode = code
       this.status = 'pairing'
       log(`[${this.id}] pairing code for ${this.phoneNumber}: ${code}`)
+      await recordEvent({ type: 'pairing', message: `Pairing code issued for +${this.phoneNumber}`, sessionId: this.id, userId: this.owner })
     } catch (err) {
       this.error = err?.message || String(err)
       log(`[${this.id}] pairing code failed:`, this.error)

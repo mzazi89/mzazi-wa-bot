@@ -7,8 +7,10 @@ import { SessionManager } from './manager.js'
 import { recentInbound } from './inboundLog.js'
 import {
   loadAuth, signup, login, logout, userFromToken, requestReset,
-  resetPassword, pendingReset, userCount, authInternals,
+  resetPassword, pendingReset, userCount, findUser, authInternals,
 } from './auth.js'
+import { mountRoutes, maintenanceGuard, removeBotExtras, PLANS } from './routes.js'
+import { recordEvent } from './eventLog.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const COOKIE = 'mzazi_session'
@@ -35,6 +37,8 @@ export async function createApp() {
   const app = express()
   app.set('trust proxy', 1)
   app.use(express.json({ limit: '32kb' }))
+  app.use('/assets', express.static(path.join(here, 'web', 'assets'), { maxAge: '1h' }))
+  app.use('/api', maintenanceGuard)
 
   const userOf = (req) => userFromToken(cookies(req)[COOKIE] || req.get('x-session-token'))
 
@@ -138,7 +142,14 @@ export async function createApp() {
   app.post('/api/sessions', guard, async (req, res) => {
     try {
       const { name, phoneNumber } = req.body || {}
+      const plan = PLANS.find((p) => p.id === (findUser(req.user.id)?.plan || 'free')) || PLANS[0]
+      if (manager.list(req.user.id).length >= plan.maxBots) {
+        return res.status(403).json({
+          error: `The ${plan.name} plan allows ${plan.maxBots} bot(s). Upgrade to add another number.`,
+        })
+      }
       const session = await manager.create({ name, phoneNumber, owner: req.user.id })
+      await recordEvent({ type: 'bot', message: `Bot "${session.name}" created for +${session.phoneNumber}`, sessionId: session.id, userId: req.user.id })
       res.status(201).json({ session: session.toJSON() })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
@@ -163,6 +174,8 @@ export async function createApp() {
   app.delete('/api/sessions/:id', guard, async (req, res) => {
     try {
       await manager.remove(req.params.id, req.user.id)
+      await removeBotExtras(req.params.id)
+      await recordEvent({ type: 'bot', message: `Bot ${req.params.id} unlinked`, userId: req.user.id })
       res.json({ ok: true })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
@@ -178,6 +191,9 @@ export async function createApp() {
       limits: authInternals,
     })
   })
+
+  // ── feature pages (account, bots, plans, admin, announcements) ────────────
+  mountRoutes(app, { manager, guard })
 
   // ── page ──────────────────────────────────────────────────────────────────
   app.get('/', (req, res) => res.sendFile(path.join(here, 'web', 'index.html')))

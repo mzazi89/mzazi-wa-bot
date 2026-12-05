@@ -140,6 +140,98 @@
     font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* ── app shell (added for the multi-page navigation) ─────────────────── */
+  .shell { display: grid; grid-template-columns: 236px 1fr; min-height: 100vh; }
+  .sidebar {
+    background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px;
+    display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  }
+  .sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 16px; }
+  .sidebar .brand .logo { width: 34px; height: 34px; border-radius: 10px; font-size: 15px; }
+  .sidebar .brand b { font-size: 15px; font-weight: 600; }
+  .sidebar .brand span { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+  .nav-label { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding: 14px 8px 6px; font-weight: 600; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px;
+    color: var(--text); text-decoration: none; font-size: 13.5px; border: 1px solid transparent;
+  }
+  .nav-item:hover { background: var(--panel-2); }
+  .nav-item.active { background: var(--panel-2); border-color: var(--line); font-weight: 500; }
+  .nav-item .ico { width: 18px; text-align: center; color: var(--muted); font-size: 13px; }
+  .nav-item.active .ico { color: var(--accent); }
+  .nav-item .count { margin-left: auto; font-size: 11px; color: var(--muted); background: var(--panel-2); border-radius: 999px; padding: 1px 7px; }
+  .main { padding: 22px 26px 60px; max-width: 1100px; width: 100%; }
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .topbar h1 { font-size: 20px; }
+  .topbar .crumbs { color: var(--muted); font-size: 12.5px; }
+  .shell-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+  .burger { display: none; }
+
+  /* ── data display ─────────────────────────────────────────────────────── */
+  .grid { display: grid; gap: 14px; }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stat { padding: 16px 18px; }
+  .stat .k { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .stat .v { font-size: 26px; font-weight: 600; letter-spacing: -.02em; margin-top: 4px; }
+  .stat .d { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .table-wrap { overflow-x: auto; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.data th {
+    text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line);
+  }
+  table.data td { padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  table.data tr:last-child td { border-bottom: 0; }
+  table.data tr:hover td { background: var(--panel-2); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; flex-wrap: wrap; }
+  .tab { padding: 8px 12px; font-size: 13px; border: 0; background: none; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; border-radius: 0; }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 500; }
+  .list { display: grid; gap: 10px; }
+  .list-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); }
+  .list-item .time { font-size: 11.5px; color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+  .notice { padding: 12px 14px; border-radius: 11px; font-size: 13px; border: 1px solid; }
+  .notice.info { background: var(--info-bg); border-color: color-mix(in srgb, var(--info) 30%, transparent); color: var(--info); }
+  .notice.warning { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--warn); }
+  .notice.success { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 30%, transparent); color: var(--ok); }
+  .section { margin-top: 22px; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .section-head h2 { margin: 0; font-size: 15px; }
+  .section-head p { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .prose { max-width: 760px; font-size: 14px; line-height: 1.65; }
+  .prose h2 { font-size: 17px; margin: 26px 0 8px; }
+  .prose h3 { font-size: 14.5px; margin: 18px 0 6px; }
+  .prose p, .prose li { color: var(--text); }
+  .prose ul { padding-left: 20px; }
+  .prose code { font-family: var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+  .prose pre { background: var(--panel-2); border: 1px solid var(--line); border-radius: 11px; padding: 14px; overflow-x: auto; font-size: 12.5px; }
+  .prose pre code { background: none; padding: 0; }
+  .plan-card { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .plan-card.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .price { font-size: 26px; font-weight: 600; }
+  .price span { font-size: 12px; color: var(--muted); font-weight: 400; }
+  .plan-card ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+  .plan-card li { margin: 4px 0; }
+  .switch { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+  .switch input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 8px 14px; font-size: 13.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .empty-state { text-align: center; padding: 36px 16px; color: var(--muted); font-size: 13.5px; }
+  .skeleton { height: 14px; border-radius: 7px; background: linear-gradient(90deg, var(--panel-2), var(--line), var(--panel-2)); background-size: 200% 100%; animation: sk 1.2s ease-in-out infinite; margin: 8px 0; }
+  @keyframes sk { 0% { background-position: 0% 0; } 100% { background-position: -200% 0; } }
+  .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    .sidebar .nav { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 4px; }
+    .sidebar .shell-foot { display: none; }
+    .main { padding: 18px 16px 48px; }
+    .grid.two, .grid.three, .grid.four { grid-template-columns: 1fr; }
+  }
   .hidden { display: none !important; }
   code.inline { font-family: var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
 </style>
@@ -268,314 +360,10 @@
 </div>
 
 <!-- ── dashboard ────────────────────────────────────────────────────────── -->
-<div class="wrap hidden" id="viewDash">
-  <header>
-    <div class="logo">M</div>
-    <div>
-      <h1 id="brandDash">Mzazi Bot</h1>
-      <p class="sub"><span class="dot" id="healthDot"></span><span id="healthText">connecting…</span></p>
-    </div>
-    <div class="spacer"></div>
-    <span class="userchip"><span class="avatar" id="avatar">?</span><span id="whoami"></span></span>
-    <button class="ghost small" id="logoutBtn" style="margin-left:8px">Sign out</button>
-  </header>
-
-  <div class="panel pad">
-    <h2>Link a number</h2>
-    <p class="hint">The bot asks WhatsApp for a pairing code — no QR, nothing to scan.</p>
-    <form class="new" id="newForm">
-      <div>
-        <label for="name">Label (optional)</label>
-        <input type="text" id="name" placeholder="Support line" maxlength="40" />
-      </div>
-      <div>
-        <label for="phone">WhatsApp number with country code</label>
-        <input type="tel" id="phone" placeholder="254712345678" inputmode="numeric" autocomplete="off" required />
-      </div>
-      <button class="primary" type="submit" id="createBtn">Get pairing code</button>
-    </form>
-  </div>
-
-  <div class="sessions" id="sessions"></div>
-  <div class="panel empty hidden" id="emptyState">
-    No numbers linked yet. Add one above to get a pairing code.
-  </div>
-</div>
+<div id="app" class="hidden"></div>
 
 <div class="toast" id="toast"></div>
 
-<script>
-const $ = (id) => document.getElementById(id)
-let resetToken = new URLSearchParams(location.search).get('reset') || ''
-let pollTimer = null
-
-function toast(msg) {
-  const el = $('toast'); el.textContent = msg; el.classList.add('show')
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3400)
-}
-
-function msg(text, kind = 'err') {
-  const el = $('authMsg')
-  el.className = `msg ${kind} show`
-  el.textContent = text
-}
-const clearMsg = () => { $('authMsg').className = 'msg' }
-
-async function api(path, options = {}) {
-  const headers = Object.assign({}, options.headers)
-  if (options.body) headers['content-type'] = 'application/json'
-  const res = await fetch(path, Object.assign({}, options, { headers, credentials: 'same-origin' }))
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`)
-    err.status = res.status
-    throw err
-  }
-  return data
-}
-
-// ── view switching ──────────────────────────────────────────────────────────
-function showPane(name) {
-  clearMsg()
-  for (const id of ['paneLogin', 'paneSignup', 'paneForgot', 'paneReset']) {
-    $(id).classList.toggle('hidden', id !== `pane${name}`)
-  }
-  const first = { Login: 'loginUser', Signup: 'suUser', Forgot: 'fgUser', Reset: 'rsPass' }[name]
-  setTimeout(() => $(first)?.focus(), 40)
-}
-
-function showAuth(pane) {
-  clearInterval(pollTimer)
-  $('viewDash').classList.add('hidden')
-  $('viewAuth').classList.remove('hidden')
-  showPane(pane || (resetToken ? 'Reset' : 'Login'))
-}
-
-async function showDash(user) {
-  $('viewAuth').classList.add('hidden')
-  $('viewDash').classList.remove('hidden')
-  $('whoami').textContent = user.username
-  $('avatar').textContent = user.username.slice(0, 1).toUpperCase()
-  await refresh()
-  clearInterval(pollTimer)
-  pollTimer = setInterval(() => { if (!document.hidden) refresh() }, 2000)
-}
-
-// ── dashboard rendering ─────────────────────────────────────────────────────
-function pill(status) {
-  const label = {
-    open: 'connected', pairing: 'awaiting code', connecting: 'connecting',
-    reconnecting: 'reconnecting', logged_out: 'unlinked', error: 'error', idle: 'idle',
-  }[status] || status
-  return `<span class="pill ${status}">${label}</span>`
-}
-
-function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-}
-
-function render(data) {
-  const list = data.sessions || []
-  $('brandDash').textContent = data.botName || 'Mzazi Bot'
-  $('emptyState').classList.toggle('hidden', list.length > 0)
-
-  $('sessions').innerHTML = list.map((s) => {
-    const since = s.connectedAt ? new Date(s.connectedAt).toLocaleTimeString() : ''
-    return `
-      <div class="panel card">
-        <div class="card-top">
-          <div>
-            <h3>${escapeHtml(s.name)}</h3>
-            <div class="phone">+${escapeHtml(s.phoneNumber || '—')}</div>
-          </div>
-          <div class="spacer"></div>
-          ${pill(s.status)}
-        </div>
-
-        ${s.pairingCode ? `
-          <div class="code-box">
-            <div class="code-label">Pairing code for this number</div>
-            <div class="code-row">
-              <span class="code">${escapeHtml(s.pairingCode)}</span>
-              <button class="small" data-copy="${escapeHtml(s.pairingCode)}">Copy</button>
-            </div>
-            <ol class="steps">
-              <li>Open WhatsApp on +${escapeHtml(s.phoneNumber)} → <b>Linked devices</b></li>
-              <li><b>Link a device</b> → <b>Link with phone number instead</b></li>
-              <li>Type the code above. This page updates on its own.</li>
-            </ol>
-          </div>` : ''}
-
-        ${s.status === 'open' ? `<div class="meta">Connected since ${since} · commands: <code class="inline">${escapeHtml(data.prefix || '.')}ping</code></div>` : ''}
-        ${s.error ? `<div class="err-line">${escapeHtml(s.error)}</div>` : ''}
-
-        <div class="actions">
-          <button class="small" data-restart="${s.id}">Restart</button>
-          <button class="small danger" data-delete="${s.id}">Unlink &amp; delete</button>
-        </div>
-      </div>`
-  }).join('')
-}
-
-async function refresh() {
-  try {
-    const [health, data] = await Promise.all([api('/api/health'), api('/api/sessions')])
-    $('healthDot').classList.add('ok')
-    $('healthText').textContent = `${health.connected}/${health.sessions} linked · up ${Math.floor(health.uptime / 60)}m`
-    render(data)
-  } catch (err) {
-    if (err.status === 401) return showAuth('Login')
-    $('healthDot').classList.remove('ok')
-    $('healthText').textContent = err.message
-  }
-}
-
-// ── events ──────────────────────────────────────────────────────────────────
-document.addEventListener('click', (e) => {
-  const reveal = e.target.closest('[data-reveal]')
-  if (reveal) {
-    const input = $(reveal.dataset.reveal)
-    const showing = input.type === 'text'
-    input.type = showing ? 'password' : 'text'
-    reveal.textContent = showing ? 'Show' : 'Hide'
-  }
-})
-
-$('toSignup').onclick = () => showPane('Signup')
-$('toLoginFromSignup').onclick = () => showPane('Login')
-$('toForgot').onclick = () => showPane('Forgot')
-$('toLoginFromForgot').onclick = () => showPane('Login')
-$('toLoginFromReset').onclick = () => { resetToken = ''; history.replaceState({}, '', '/'); showPane('Login') }
-
-$('formLogin').onsubmit = async (e) => {
-  e.preventDefault()
-  clearMsg()
-  const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'Signing in…'
-  try {
-    const { user } = await api('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }),
-    })
-    $('loginPass').value = ''
-    await showDash(user)
-  } catch (err) { msg(err.message) }
-  finally { btn.disabled = false; btn.textContent = 'Sign in' }
-}
-
-$('formSignup').onsubmit = async (e) => {
-  e.preventDefault()
-  clearMsg()
-  const password = $('suPass').value
-  if (password !== $('suPass2').value) return msg('The two passwords do not match.')
-  const btn = $('signupBtn'); btn.disabled = true; btn.textContent = 'Creating…'
-  try {
-    const { user } = await api('/api/auth/signup', {
-      method: 'POST',
-      body: JSON.stringify({
-        username: $('suUser').value.trim(),
-        password,
-        email: $('suEmail').value.trim(),
-      }),
-    })
-    $('suPass').value = $('suPass2').value = ''
-    toast('Account created')
-    await showDash(user)
-  } catch (err) { msg(err.message) }
-  finally { btn.disabled = false; btn.textContent = 'Create account' }
-}
-
-$('formForgot').onsubmit = async (e) => {
-  e.preventDefault()
-  clearMsg()
-  const btn = $('forgotBtn'); btn.disabled = true; btn.textContent = 'Sending…'
-  try {
-    const { delivery } = await api('/api/auth/forgot', {
-      method: 'POST', body: JSON.stringify({ username: $('fgUser').value.trim() }),
-    })
-    if (delivery === 'email') {
-      msg('If that account exists, a reset link is on its way. Check the inbox, including spam.', 'ok')
-    } else if (delivery === 'manual') {
-      msg('Email delivery is not configured on this server. The reset link was written to the server log — or the owner can fetch it with ADMIN_TOKEN.', 'info')
-    } else {
-      msg('If that account exists, a reset link has been created.', 'ok')
-    }
-  } catch (err) { msg(err.message) }
-  finally { btn.disabled = false; btn.textContent = 'Send reset link' }
-}
-
-$('formReset').onsubmit = async (e) => {
-  e.preventDefault()
-  clearMsg()
-  const password = $('rsPass').value
-  if (password !== $('rsPass2').value) return msg('The two passwords do not match.')
-  const btn = $('resetBtn'); btn.disabled = true; btn.textContent = 'Saving…'
-  try {
-    await api('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token: resetToken, password }) })
-    resetToken = ''
-    history.replaceState({}, '', '/')
-    msg('Password updated. Sign in with the new password.', 'ok')
-    showPane('Login')
-  } catch (err) { msg(err.message) }
-  finally { btn.disabled = false; btn.textContent = 'Set password' }
-}
-
-$('logoutBtn').onclick = async () => {
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
-  showAuth('Login')
-}
-
-$('newForm').onsubmit = async (e) => {
-  e.preventDefault()
-  const btn = $('createBtn'); btn.disabled = true; btn.textContent = 'Requesting…'
-  try {
-    await api('/api/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ name: $('name').value, phoneNumber: $('phone').value }),
-    })
-    $('name').value = ''; $('phone').value = ''
-    toast('Session created — requesting the pairing code…')
-    await refresh()
-  } catch (err) { toast(err.message) }
-  finally { btn.disabled = false; btn.textContent = 'Get pairing code' }
-}
-
-$('sessions').addEventListener('click', async (e) => {
-  const copy = e.target.closest('[data-copy]')
-  if (copy) {
-    try { await navigator.clipboard.writeText(copy.dataset.copy); toast('Code copied') }
-    catch { toast('Copy failed — select the code manually') }
-    return
-  }
-  const restart = e.target.closest('[data-restart]')
-  if (restart) {
-    restart.disabled = true
-    try {
-      await api(`/api/sessions/${restart.dataset.restart}/restart`, { method: 'POST' })
-      toast('Restarting — a fresh code will appear shortly')
-      await refresh()
-    } catch (err) { toast(err.message) }
-    restart.disabled = false
-    return
-  }
-  const del = e.target.closest('[data-delete]')
-  if (del) {
-    if (!confirm('Unlink this device and delete its saved session?')) return
-    try { await api(`/api/sessions/${del.dataset.delete}`, { method: 'DELETE' }); toast('Session removed'); await refresh() }
-    catch (err) { toast(err.message) }
-  }
-})
-
-;(async function boot() {
-  try {
-    const { user, allowSignup } = await api('/api/auth/me')
-    if (user) return showDash(user)
-    $('toSignup').classList.toggle('hidden', !allowSignup)
-    showAuth(resetToken ? 'Reset' : 'Login')
-  } catch (err) {
-    showAuth(resetToken ? 'Reset' : 'Login')
-  }
-})()
-</script>
+<script type="module" src="/assets/app.js"></script>
 </body>
 </html>
