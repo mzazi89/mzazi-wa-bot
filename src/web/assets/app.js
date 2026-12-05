@@ -254,11 +254,18 @@ async function mountInto(container, route, ctx) {
   }
 }
 
+let drawer = null
+let drawerGlobalsBound = false
+
+/**
+ * Off-canvas navigation on phones. The sidebar is re-rendered on every route
+ * change, so element listeners are re-bound each time while the document-level
+ * ones (Escape, viewport change) are bound once and read the current refs.
+ */
 function bindDrawer() {
-  const sidebar = $('sidebar')
-  const scrim = $('scrim')
-  const burger = $('burger')
-  if (!sidebar || !burger) return
+  drawer = { sidebar: $('sidebar'), scrim: $('scrim'), burger: $('burger') }
+  const { sidebar, scrim, burger } = drawer
+  if (!sidebar || !burger || !scrim) return
 
   const setOpen = (open) => {
     sidebar.classList.toggle('open', open)
@@ -269,18 +276,24 @@ function bindDrawer() {
     document.body.style.overflow = open ? 'hidden' : ''
   }
 
+  drawer.setOpen = setOpen
+
   burger.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')))
   scrim.addEventListener('click', () => setOpen(false))
   // Any navigation inside the drawer closes it, so the page is visible straight away.
   sidebar.addEventListener('click', (e) => {
     if (e.target.closest('.nav-item, [data-nav]')) setOpen(false)
   })
+
+  if (drawerGlobalsBound) return
+  drawerGlobalsBound = true
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && sidebar.classList.contains('open')) setOpen(false)
+    if (e.key === 'Escape' && drawer?.sidebar?.classList.contains('open')) drawer.setOpen(false)
   })
   // Returning to a desktop width must not leave the drawer state behind.
   window.matchMedia('(min-width: 901px)').addEventListener('change', (e) => {
-    if (e.matches) setOpen(false)
+    if (e.matches && drawer?.sidebar?.classList.contains('open')) drawer.setOpen(false)
   })
 }
 
