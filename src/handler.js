@@ -2,12 +2,13 @@ import { isJidGroup, jidNormalizedUser } from 'mzazibaileys'
 import { config } from './config.js'
 import { log } from './logger.js'
 import { displayName, extractText, humanUptime, parseCommand } from './utils.js'
+import { recordInbound } from './inboundLog.js'
 
 /**
  * Builds the message handler bound to one socket.
  * Kept separate from bot.js so it can be driven by tests with a real socket.
  */
-export function createHandler({ sock, commands, startedAt = Date.now() }) {
+export function createHandler({ sock, commands, startedAt = Date.now(), label = '' }) {
   // IDs of messages this bot sent, so a reply of ours can never be treated as a
   // command (e.g. ".echo .ping" in your own chat).
   const sentIds = new Set()
@@ -29,13 +30,24 @@ export function createHandler({ sock, commands, startedAt = Date.now() }) {
     const jid = msg.key.remoteJid
     if (!jid || jid === 'status@broadcast') return
 
+    const text = extractText(msg.message)
+    const base = { session: label, jid, fromMe: Boolean(msg.key.fromMe), text: text.slice(0, 80) }
+
     // Normally ignore our own messages. Exception: the "Message yourself" chat,
     // which is how most people test a bot that runs on their own number.
-    if (msg.key.fromMe && !isSelfChat(jid)) return
-    if (sentIds.has(msg.key.id)) return
+    if (msg.key.fromMe && !isSelfChat(jid)) {
+      recordInbound({ ...base, action: 'ignored: own message in another chat' })
+      return
+    }
+    if (sentIds.has(msg.key.id)) {
+      recordInbound({ ...base, action: 'ignored: message we sent' })
+      return
+    }
 
-    const text = extractText(msg.message)
-    if (!text) return // stickers, media without caption, reactions, receipts…
+    if (!text) {
+      recordInbound({ ...base, action: 'ignored: no text (media/sticker/reaction)' })
+      return
+    }
 
     const isGroup = isJidGroup(jid)
     // How stale the message already was when the socket received it. Large
@@ -48,10 +60,18 @@ export function createHandler({ sock, commands, startedAt = Date.now() }) {
     )
 
     const { command, args, rest } = parseCommand(text, config.prefix)
-    if (!command) return
+    if (!command) {
+      recordInbound({ ...base, action: `ignored: no "${config.prefix}" prefix` })
+      return
+    }
 
     const handler = commands.get(command)
-    if (!handler) return
+    if (!handler) {
+      recordInbound({ ...base, command, action: 'ignored: unknown command' })
+      return
+    }
+
+    recordInbound({ ...base, command, action: 'running' })
 
     const sender = msg.key.participant || jid
     const t0 = Date.now()
@@ -86,8 +106,10 @@ export function createHandler({ sock, commands, startedAt = Date.now() }) {
         startedAt,
         humanUptime,
       })
+      .then(() => recordInbound({ ...base, command, action: 'replied' }))
       .catch(async (err) => {
         log(`command "${command}" failed:`, err?.message || err)
+        recordInbound({ ...base, command, action: `error: ${err?.message || err}` })
         await reply(`Sorry, "${command}" failed: ${err?.message || 'unknown error'}`).catch(() => {})
       })
 

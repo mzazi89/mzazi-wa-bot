@@ -5,6 +5,7 @@ import { config } from './config.js'
 import { log } from './logger.js'
 import { loadCommands } from './commands/index.js'
 import { SessionManager } from './manager.js'
+import { recentInbound } from './inboundLog.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const COOKIE = 'mzazi_token'
@@ -103,6 +104,14 @@ export async function createApp() {
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
     }
+  })
+
+  app.get('/api/diagnostics', guard, (req, res) => {
+    res.json({
+      sessions: manager.list(),
+      inbound: recentInbound(),
+      prefix: config.prefix,
+    })
   })
 
   // ── page ──────────────────────────────────────────────────────────────────

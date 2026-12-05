@@ -130,7 +130,7 @@ export class Session {
     })
 
     this.sock = socket
-    this.handler = createHandler({ sock: socket, commands: this.commands, startedAt: Date.now() })
+    this.handler = createHandler({ sock: socket, commands: this.commands, startedAt: Date.now(), label: this.id })
 
     socket.ev.on('creds.update', saveCreds)
 
