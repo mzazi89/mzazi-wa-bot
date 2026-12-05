@@ -333,8 +333,12 @@ export class Session {
 
       const fresh = batch.filter((m) => {
         if (this.#seen(m.key?.id)) return false
-        if (kind === 'notify') return true
-        return Number(m.messageTimestamp || 0) * 1000 > this.watermark
+        const ts = Number(m.messageTimestamp || 0) * 1000
+        if (!ts) return true
+        // A fixed floor, not a moving watermark: a replay of other chats used to
+        // push the watermark past a command that then arrived later and was
+        // dropped as "old". Only the deep history is skipped now.
+        return ts >= this.floor
       })
       if (!fresh.length) return
       await Promise.allSettled(
