@@ -3,12 +3,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from 'mzazibaileys'
 import pino from 'pino'
 import { createHandler } from './handler.js'
+import { getWaVersion } from './version.js'
 import { log } from './logger.js'
 
 const baileysLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'error' })
@@ -100,7 +100,7 @@ export class Session {
     await this.#acquireLock()
 
     const { state, saveCreds } = await useMultiFileAuthState(this.authDir)
-    const { version } = await fetchLatestBaileysVersion()
+    const { version } = await getWaVersion()
 
     const cachedGroupMetadata = async (jid) => {
       const hit = this.groupCache.get(jid)

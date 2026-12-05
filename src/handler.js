@@ -31,7 +31,16 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
     if (!jid || jid === 'status@broadcast') return
 
     const text = extractText(msg.message)
-    const base = { session: label, jid, fromMe: Boolean(msg.key.fromMe), text: text.slice(0, 80) }
+    const sentAt = Number(msg.messageTimestamp || 0) * 1000
+    const base = {
+      session: label,
+      jid,
+      fromMe: Boolean(msg.key.fromMe),
+      text: text.slice(0, 80),
+      // How long the message waited before this process saw it. Big numbers here
+      // mean the host was asleep or the socket was down — not a slow command.
+      lagMs: sentAt ? Date.now() - sentAt : null,
+    }
 
     // Normally ignore our own messages. Exception: the "Message yourself" chat,
     // which is how most people test a bot that runs on their own number.
@@ -50,10 +59,7 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
     }
 
     const isGroup = isJidGroup(jid)
-    // How stale the message already was when the socket received it. Large
-    // numbers mean the delay is WhatsApp's sync to the linked device, not us.
-    const sentAt = Number(msg.messageTimestamp || 0) * 1000
-    const lag = sentAt ? `${Date.now() - sentAt} ms` : 'unknown'
+    const lag = base.lagMs === null ? 'unknown' : `${base.lagMs} ms`
     log(
       `incoming ${isGroup ? 'group' : 'chat'} ${jid}${msg.key.fromMe ? ' (self)' : ''} ` +
         `[delivery lag ${lag}]: "${text.slice(0, 60)}"`
@@ -106,7 +112,7 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
         startedAt,
         humanUptime,
       })
-      .then(() => recordInbound({ ...base, command, action: 'replied' }))
+      .then(() => recordInbound({ ...base, command, action: `replied in ${Date.now() - t0} ms` }))
       .catch(async (err) => {
         log(`command "${command}" failed:`, err?.message || err)
         recordInbound({ ...base, command, action: `error: ${err?.message || err}` })

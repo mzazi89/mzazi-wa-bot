@@ -142,7 +142,7 @@ export async function startServer() {
   // awake; the request travels through Render's router, so it counts as traffic.
   if (process.env.SELF_URL) {
     const url = `${process.env.SELF_URL.replace(/\/$/, '')}/api/health`
-    const everyMs = Math.max(1, Number(process.env.SELF_PING_MINUTES || 10)) * 60_000
+    const everyMs = Math.max(1, Number(process.env.SELF_PING_MINUTES || 3)) * 60_000
     setInterval(() => {
       fetch(url)
         .then((r) => { if (!r.ok) log(`self-ping: HTTP ${r.status}`) })
