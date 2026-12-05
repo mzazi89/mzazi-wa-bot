@@ -110,7 +110,18 @@ function shell(route, body) {
   const isAdmin = state.user?.role === 'admin'
   return `
   <div class="shell">
-    <aside class="sidebar">
+    <div class="mobile-bar">
+      <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+        <i></i><i></i><i></i>
+      </button>
+      <div class="brand">
+        <div class="logo">M</div>
+        <div><b>${esc(route.title)}</b></div>
+      </div>
+      <span class="userchip who"><span class="avatar">${esc((state.user?.username || '?').slice(0, 1).toUpperCase())}</span>${esc(state.user?.username || '')}</span>
+    </div>
+    <div class="scrim" id="scrim"></div>
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="logo">M</div>
         <div><b>Mzazi Bot</b><span>WhatsApp pairing</span></div>
@@ -145,6 +156,7 @@ function shell(route, body) {
       </div>
       <div class="shell-foot">
         Signed in as <b>${esc(state.user?.username || '')}</b><br />${esc(state.user?.role || 'user')} · ${esc(state.me?.plan?.name || 'Free')} plan
+        <button class="small" id="signOutDrawer" style="width:100%;margin-top:10px">Sign out</button>
       </div>
     </aside>
     <main class="main">
@@ -242,11 +254,44 @@ async function mountInto(container, route, ctx) {
   }
 }
 
+function bindDrawer() {
+  const sidebar = $('sidebar')
+  const scrim = $('scrim')
+  const burger = $('burger')
+  if (!sidebar || !burger) return
+
+  const setOpen = (open) => {
+    sidebar.classList.toggle('open', open)
+    scrim.classList.toggle('show', open)
+    burger.classList.toggle('x', open)
+    burger.setAttribute('aria-expanded', String(open))
+    burger.setAttribute('aria-label', open ? 'Close menu' : 'Open menu')
+    document.body.style.overflow = open ? 'hidden' : ''
+  }
+
+  burger.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')))
+  scrim.addEventListener('click', () => setOpen(false))
+  // Any navigation inside the drawer closes it, so the page is visible straight away.
+  sidebar.addEventListener('click', (e) => {
+    if (e.target.closest('.nav-item, [data-nav]')) setOpen(false)
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sidebar.classList.contains('open')) setOpen(false)
+  })
+  // Returning to a desktop width must not leave the drawer state behind.
+  window.matchMedia('(min-width: 901px)').addEventListener('change', (e) => {
+    if (e.matches) setOpen(false)
+  })
+}
+
 function bindShell() {
-  $('signOutBtn')?.addEventListener('click', async () => {
+  bindDrawer()
+  const signOut = async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
     signedOut()
-  })
+  }
+  $('signOutBtn')?.addEventListener('click', signOut)
+  $('signOutDrawer')?.addEventListener('click', signOut)
 }
 
 // ── auth screens (the original single-page flow, unchanged behaviour) ───────

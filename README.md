@@ -134,6 +134,10 @@ The dashboard is one HTML shell with a sidebar and a hash router; every page is 
 | Admin (`role: admin`) | `#/admin`, `#/admin/users`, `#/admin/sessions`, `#/admin/pairing-logs`, `#/admin/payments`, `#/admin/announcements`, `#/admin/settings`, `#/admin/logs` |
 | Public (no sign-in needed) | `#/features`, `#/docs`, `#/faq`, `#/support`, `#/privacy`, `#/terms` |
 
+On phones the sidebar turns into an off-canvas drawer behind a hamburger button: the bar shows
+the current page title and your account, the drawer slides in over a dimmed backdrop, and it
+closes on a link tap, the backdrop, Escape, or when the viewport widens to desktop.
+
 The first account registered on a fresh deployment becomes the administrator and sees the admin
 group in the sidebar. Every page renders loading, empty and error states; the bot console and the
 log page poll and clean up their timers when you navigate away.
