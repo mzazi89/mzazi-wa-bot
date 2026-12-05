@@ -104,7 +104,7 @@ export class Session {
     )
     const row = rows[0] || {}
     // First run: answer the last few minutes only, never the whole history.
-    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now() - 5 * 60_000
+    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now() - 2 * 60_000
     // Survives a restart, so on-demand history can be requested straight away.
     if (row.last_msg_id && row.last_msg_jid) {
       this.lastKey = { remoteJid: row.last_msg_jid, fromMe: false, id: row.last_msg_id }
@@ -265,7 +265,7 @@ export class Session {
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
         this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 0))
-        this.#startIdleRefresh(Number(process.env.REFRESH_SECONDS ?? 60))
+        this.#startIdleRefresh(Number(process.env.REFRESH_SECONDS ?? 0))
         void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 
