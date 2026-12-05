@@ -231,6 +231,31 @@ export async function createApp() {
     }
   })
 
+  /**
+   * Owner diagnostic: one bot sends a command to another bot's number, which is
+   * an ordinary cross-account message — exactly what a phone does. Proves the
+   * receive path end to end without touching either device.
+   */
+  app.post('/api/admin/cross-test', async (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+
+    const bots = manager.list()
+    if (bots.length < 2) return res.status(400).json({ error: 'Two paired bots are needed for this test.' })
+
+    const text = typeof req.body?.text === 'string' && req.body.text ? req.body.text.slice(0, 60) : '.ping'
+    const sender = req.body?.from ? manager.get(String(req.body.from)) : manager.get(bots[0].id)
+    const target = req.body?.to ? manager.get(String(req.body.to)) : manager.get(bots[1].id)
+    if (!sender || !target) return res.status(400).json({ error: 'Unknown bot id.' })
+
+    try {
+      const sent = await sender.sock.sendMessage(`${target.phoneNumber}@s.whatsapp.net`, { text })
+      res.json({ ok: true, from: sender.phoneNumber, to: target.phoneNumber, text, messageId: sent?.key?.id || null })
+    } catch (err) {
+      res.status(502).json({ ok: false, error: err?.message || String(err) })
+    }
+  })
+
   /** Owner diagnostic: the last lines this process printed. */
   app.get('/api/admin/debug-logs', async (req, res) => {
     if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
