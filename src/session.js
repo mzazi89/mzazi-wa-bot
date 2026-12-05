@@ -225,7 +225,7 @@ export class Session {
         keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
       },
       logger: baileysLogger,
-      browser: Browsers.ubuntu('Chrome'),
+      browser: ['Ubuntu', 'Brave', '1.65.0'],
       // The reference deployment (mzazi-xmd) runs with this set to true, and it
       // is the difference that matters: a device that never announces itself
       // available is not pushed new messages — it only receives replays when a
@@ -345,18 +345,6 @@ export class Session {
       })
       if (!fresh.length) return
 
-      // Temporary diagnostic: distinguish a bodyless receipt from a real message.
-      this.shapeLogged = (this.shapeLogged || 0) + 1
-      if (this.shapeLogged <= 30) {
-        const m = fresh[0]
-        void recordEvent({
-          type: 'shape',
-          message:
-            `kind=${kind} keys=${Object.keys(m).join(',')} | message=${m.message ? Object.keys(m.message).join(',') : 'NONE'}` +
-            ` | jid=${m.key?.remoteJid || '?'} fromMe=${Boolean(m.key?.fromMe)}`,
-          sessionId: this.id,
-        }).catch(() => {})
-      }
 
       await Promise.allSettled(
         fresh
