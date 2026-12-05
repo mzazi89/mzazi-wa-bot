@@ -231,6 +231,18 @@ export async function createApp() {
     }
   })
 
+  /** Owner diagnostic: the last lines this process printed. */
+  app.get('/api/admin/debug-logs', async (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+    const { recentLogs } = await import('./logger.js')
+    const bot = manager.list()[0]
+    res.json({
+      bot: bot ? { id: bot.id, phone: bot.phoneNumber, status: bot.status, connected: bot.connected } : null,
+      logs: recentLogs(Number(req.query.limit || 150)),
+    })
+  })
+
   /** Owner diagnostic: ask WhatsApp for anything it has not pushed yet. */
   app.post('/api/admin/flush', async (req, res) => {
     if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
