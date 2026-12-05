@@ -145,14 +145,14 @@ export async function createApp() {
 
   app.post('/api/sessions', guard, async (req, res) => {
     try {
-      const { name, phoneNumber } = req.body || {}
+      const { name, phoneNumber, mode } = req.body || {}
       const plan = PLANS.find((p) => p.id === (findUser(req.user.id)?.plan || 'free')) || PLANS[0]
       if (manager.list(req.user.id).length >= plan.maxBots) {
         return res.status(403).json({
           error: `The ${plan.name} plan allows ${plan.maxBots} bot(s). Upgrade to add another number.`,
         })
       }
-      const session = await manager.create({ name, phoneNumber, owner: req.user.id })
+      const session = await manager.create({ name, phoneNumber, owner: req.user.id, mode })
       await recordEvent({ type: 'bot', message: `Bot "${session.name}" created for +${session.phoneNumber}`, sessionId: session.id, userId: req.user.id })
       res.status(201).json({ session: session.toJSON() })
     } catch (err) {

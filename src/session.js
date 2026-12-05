@@ -21,11 +21,14 @@ const baileysLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'error' })
  * Everything is per-instance so many sessions can live in the same process.
  */
 export class Session {
-  constructor({ id, name, phoneNumber, dataDir, owner = null }) {
+  constructor({ id, name, phoneNumber, dataDir, owner = null, linkMode = 'code' }) {
     this.id = id
     this.name = name || id
     this.phoneNumber = phoneNumber || ''
     this.owner = owner
+    // 'code' = 8-character pairing code, 'qr' = scan the code with the camera
+    this.linkMode = linkMode
+    this.qr = null
     this.dir = path.join(dataDir, 'sessions', id)
 
     this.status = 'idle' // idle | connecting | pairing | open | reconnecting | logged_out | error
@@ -192,6 +195,8 @@ export class Session {
       phoneNumber: this.phoneNumber,
       status: this.status,
       pairingCode: this.pairingCode,
+      linkMode: this.linkMode,
+      qrPending: Boolean(this.qr),
       connected: this.status === 'open',
       connectedAt: this.connectedAt,
       lastStanzaAt: this.lastStanzaAt,
@@ -293,13 +298,21 @@ export class Session {
       if (this.sock !== socket) return
       const { connection, lastDisconnect, qr } = update
 
-      if (qr && this.phoneNumber) void this.#requestPairing(socket)
+      if (qr) {
+        if (this.linkMode === 'qr' && !socket.authState.creds.registered) {
+          this.qr = qr
+          this.status = 'pairing'
+        } else if (this.phoneNumber) {
+          void this.#requestPairing(socket)
+        }
+      }
 
       if (connection === 'open') {
         this.attempts = 0
         this.status = 'open'
         this.connectedAt = Date.now()
         this.pairingCode = null
+        this.qr = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
         this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 0))
         this.#startIdleRefresh(Number(process.env.REFRESH_SECONDS ?? 0))

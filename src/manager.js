@@ -24,6 +24,7 @@ export class SessionManager {
         phoneNumber: r.phone,
         dataDir: this.dataDir,
         owner: r.owner_id,
+        linkMode: r.link_mode || 'code',
       })
       session.createdAt = Number(r.created_at)
       this.sessions.set(session.id, session)
@@ -59,8 +60,20 @@ export class SessionManager {
     return session
   }
 
+  /**
+   * Accepts what people actually type: +254 748 154 659, 254-748-154-659,
+   * 0748154659 (local, leading zero) or 447911123456. A local number is prefixed
+   * with DEFAULT_COUNTRY_CODE, which defaults to 254.
+   */
   static normalisePhone(input) {
-    return String(input || '').replace(/[^0-9]/g, '')
+    let digits = String(input || '').replace(/[^0-9]/g, '')
+    if (!digits) return ''
+
+    const cc = String(process.env.DEFAULT_COUNTRY_CODE || '254').replace(/[^0-9]/g, '')
+    if (digits.startsWith('00')) digits = digits.slice(2)
+    else if (digits.startsWith('0') && digits.length <= 11) digits = cc + digits.slice(1)
+
+    return digits
   }
 
   #uniqueId(base) {
@@ -77,28 +90,33 @@ export class SessionManager {
     return id
   }
 
-  async create({ name, phoneNumber, owner = null }) {
-    const phone = SessionManager.normalisePhone(phoneNumber)
-    if (phone.length < 10 || phone.length > 15) {
-      throw Object.assign(new Error('Enter the number with its country code, 10–15 digits (e.g. 254712345678).'), { status: 400 })
+  async create({ name, phoneNumber, owner = null, mode = 'code' }) {
+    const linkMode = mode === 'qr' ? 'qr' : 'code'
+    // A QR link is the phone's job: no number is needed up front, it is read from
+    // the credentials once the device is scanned.
+    let phone = SessionManager.normalisePhone(phoneNumber)
+    if (linkMode === 'code' && (phone.length < 10 || phone.length > 15)) {
+      throw Object.assign(new Error('Enter the number with its country code, 10–15 digits (e.g. 254712345678 or 0748154659).'), { status: 400 })
     }
-    if ([...this.sessions.values()].some((s) => s.phoneNumber === phone && s.owner === owner)) {
+    if (linkMode === 'qr') phone = ''
+    if (phone && [...this.sessions.values()].some((s) => s.phoneNumber === phone && s.owner === owner)) {
       throw Object.assign(new Error('That number already has a session.'), { status: 409 })
     }
 
     const id = this.#uniqueId(name || phone)
     const session = new Session({
       id,
-      name: (name || '').trim() || `+${phone}`,
+      name: (name || '').trim() || (phone ? `+${phone}` : 'QR link'),
       phoneNumber: phone,
       dataDir: this.dataDir,
       owner,
+      linkMode,
     })
 
     try {
       await query(
-        'insert into bots (id, owner_id, name, phone, created_at) values ($1, $2, $3, $4, $5)',
-        [id, owner, session.name, phone, session.createdAt]
+        'insert into bots (id, owner_id, name, phone, created_at, link_mode) values ($1, $2, $3, $4, $5, $6)',
+        [id, owner, session.name, phone || `pending-${id}`, session.createdAt, linkMode]
       )
     } catch (err) {
       this.sessions.delete(id)

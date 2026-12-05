@@ -17,6 +17,21 @@ function botCard(s, prefix) {
       ${statusPill(s.status)}
     </div>
 
+    ${s.qrPending ? `
+      <div class="code-box" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+        <img src="/api/sessions/${encodeURIComponent(s.id)}/qr.svg?v=${Math.floor(Date.now() / 20000)}"
+             alt="Scan this QR with WhatsApp" width="200" height="200"
+             style="width:200px;height:200px;border-radius:12px;background:#fff;padding:6px" />
+        <div style="flex:1;min-width:180px">
+          <div class="code-label">Scan to link</div>
+          <ol class="steps">
+            <li>Open WhatsApp on the phone that will run this bot</li>
+            <li><b>Linked devices</b> → <b>Link a device</b></li>
+            <li>Point the camera at this code — it refreshes on its own</li>
+          </ol>
+        </div>
+      </div>` : ''}
+
     ${s.pairingCode ? `
       <div class="code-box">
         <div class="code-label">Pairing code for this number</div>
@@ -186,8 +201,15 @@ export async function pair(ctx) {
             <input type="text" id="name" placeholder="Support line" maxlength="40" />
           </div>
           <div>
-            <label for="phone">WhatsApp number with country code</label>
-            <input type="tel" id="phone" placeholder="254712345678" inputmode="numeric" autocomplete="off" required />
+            <label for="mode">How to link</label>
+            <select id="mode" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel-2);color:var(--text)">
+              <option value="code">Pairing code (type 8 characters)</option>
+              <option value="qr">QR code (scan with the camera)</option>
+            </select>
+          </div>
+          <div>
+            <label for="phone">WhatsApp number <span style="font-weight:400">(needed for pairing code only)</span></label>
+            <input type="tel" id="phone" placeholder="254712345678 or 0748154659" inputmode="numeric" autocomplete="off" />
           </div>
           <button class="primary" type="submit" id="pairBtn" ${atLimit ? 'disabled' : ''}>Get pairing code</button>
         </form>
@@ -197,9 +219,9 @@ export async function pair(ctx) {
         ${sectionHead('How pairing works', 'Three steps, about 30 seconds')}
         <div class="panel pad">
           <ol class="steps">
-            <li>Enter the number that will run the bot — digits only, with the country code.</li>
-            <li>We ask WhatsApp for a code and show it on the bot card.</li>
-            <li>On that phone: <b>Linked devices → Link a device → Link with phone number instead</b>, then type the code.</li>
+            <li><b>Pairing code:</b> enter the number, we show an 8-character code, you type it in WhatsApp.</li>
+            <li><b>QR code:</b> no number needed — the bot shows a QR and you scan it from <b>Linked devices → Link a device</b>.</li>
+            <li>Numbers can be typed local (<code class="inline">0748154659</code>) or international (<code class="inline">+254 748 154 659</code>); both are accepted.</li>
           </ol>
           <div class="meta">The session is saved, so the bot reconnects on its own after a restart.</div>
         </div>
@@ -216,6 +238,7 @@ export async function pair(ctx) {
             body: JSON.stringify({
               name: root.querySelector('#name').value,
               phoneNumber: root.querySelector('#phone').value,
+              mode: root.querySelector('#mode').value,
             }),
           })
           c.toast('Bot created — a pairing code appears in a moment')

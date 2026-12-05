@@ -19,7 +19,8 @@
     "express": "^5.3.0",
     "mzazibaileys": "^2.2.3",
     "pg": "^8.23.1",
-    "pino": "^10.4.0"
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
   },
   "engines": {
     "node": ">=20"
