@@ -4,12 +4,12 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   makeCacheableSignalKeyStore,
-  useMultiFileAuthState,
 } from 'mzazibaileys'
 import pino from 'pino'
 import { createHandler } from './handler.js'
 import { getWaVersion } from './version.js'
 import { getSettings } from './settings.js'
+import { usePostgresAuthState } from './dbAuthState.js'
 import { recordEvent } from './eventLog.js'
 import { log } from './logger.js'
 
@@ -102,7 +102,8 @@ export class Session {
     this.error = null
     await this.#acquireLock()
 
-    const { state, saveCreds } = await useMultiFileAuthState(this.authDir)
+    // Credentials live in Postgres, so a redeploy cannot lose a pairing.
+    const { state, saveCreds } = await usePostgresAuthState(this.id)
     const { version } = await getWaVersion()
 
     const cachedGroupMetadata = async (jid) => {

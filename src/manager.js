@@ -1,9 +1,6 @@
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
-import path from 'node:path'
+import { query } from './db.js'
 import { Session } from './session.js'
 import { log } from './logger.js'
-
-const FILE = 'sessions.json'
 
 /**
  * Owns every Session in the process, persists their metadata and keeps them
@@ -17,29 +14,18 @@ export class SessionManager {
     this.watchdogMs = watchdogMs
   }
 
-  get storeFile() {
-    return path.join(this.dataDir, FILE)
-  }
-
   async load() {
-    await mkdir(path.join(this.dataDir, 'sessions'), { recursive: true })
+    const { rows } = await query('select * from bots order by created_at asc')
 
-    let records = []
-    try {
-      records = JSON.parse(await readFile(this.storeFile, 'utf8'))
-    } catch {
-      records = []
-    }
-
-    for (const r of records) {
+    for (const r of rows) {
       const session = new Session({
         id: r.id,
         name: r.name,
-        phoneNumber: r.phoneNumber,
+        phoneNumber: r.phone,
         dataDir: this.dataDir,
-        owner: r.owner || null,
+        owner: r.owner_id,
       })
-      session.createdAt = r.createdAt || Date.now()
+      session.createdAt = Number(r.created_at)
       this.sessions.set(session.id, session)
     }
 
@@ -56,7 +42,7 @@ export class SessionManager {
       for (const session of this.sessions.values()) session.check()
     }, this.watchdogMs).unref?.()
 
-    log(`loaded ${this.sessions.size} session(s) from ${this.dataDir}`)
+    log(`loaded ${this.sessions.size} bot(s) from postgres`)
     return this
   }
 
@@ -71,17 +57,6 @@ export class SessionManager {
     if (!session) return null
     if (owner && session.owner !== owner) return null
     return session
-  }
-
-  async #persist() {
-    const records = [...this.sessions.values()].map((s) => ({
-      id: s.id,
-      name: s.name,
-      phoneNumber: s.phoneNumber,
-      owner: s.owner,
-      createdAt: s.createdAt,
-    }))
-    await writeFile(this.storeFile, JSON.stringify(records, null, 2))
   }
 
   static normalisePhone(input) {
@@ -120,8 +95,18 @@ export class SessionManager {
       owner,
     })
 
+    try {
+      await query(
+        'insert into bots (id, owner_id, name, phone, created_at) values ($1, $2, $3, $4, $5)',
+        [id, owner, session.name, phone, session.createdAt]
+      )
+    } catch (err) {
+      this.sessions.delete(id)
+      if (err.code === '23505') throw Object.assign(new Error('That number is already linked to this account.'), { status: 409 })
+      throw err
+    }
+
     this.sessions.set(id, session)
-    await this.#persist()
 
     session.start().catch((err) => {
       session.status = 'error'
@@ -142,8 +127,8 @@ export class SessionManager {
     const session = this.#require(id, owner)
     await session.logout()
     this.sessions.delete(id)
-    await rm(path.join(this.dataDir, 'sessions', id), { recursive: true, force: true })
-    await this.#persist()
+    // wa_auth and bot_settings cascade from bots.
+    await query('delete from bots where id = $1', [id])
   }
 
   #require(id, owner) {

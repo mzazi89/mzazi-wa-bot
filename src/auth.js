@@ -1,60 +1,34 @@
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from 'node:crypto'
 import { promisify } from 'node:util'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import path from 'node:path'
-import { config } from './config.js'
+import { db, query } from './db.js'
 import { log } from './logger.js'
 
 const scrypt = promisify(scryptCb)
 
-const USERS_FILE = 'users.json'
-const SESSIONS_FILE = 'auth-sessions.json'
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
 const RESET_TTL_MS = 30 * 60 * 1000 // 30 minutes
 const MIN_PASSWORD = 8
 
-const usersFile = () => path.join(config.dataDir, USERS_FILE)
-const sessionsFile = () => path.join(config.dataDir, SESSIONS_FILE)
-
-/** id -> user record */
-const users = new Map()
-/** tokenHash -> { userId, expiresAt } */
-const sessions = new Map()
-/** username -> plaintext reset link, only when email delivery is not configured */
+/** Plaintext reset link, only for the admin endpoint when SMTP is not set up. */
 const manualResets = new Map()
-/** brute-force guard: key -> { count, blockedUntil } */
+/** Brute-force guard: key -> { count, resetAt, blockedUntil } (in-memory on purpose). */
 const attempts = new Map()
 
 export const sha256 = (value) => createHash('sha256').update(value).digest('hex')
 const newToken = () => randomBytes(32).toString('base64url')
 
-// ── storage ─────────────────────────────────────────────────────────────────
-async function persistUsers() {
-  await mkdir(config.dataDir, { recursive: true })
-  await writeFile(usersFile(), JSON.stringify([...users.values()], null, 2))
-}
-
-async function persistSessions() {
-  await mkdir(config.dataDir, { recursive: true })
-  await writeFile(sessionsFile(), JSON.stringify([...sessions], null, 2))
-}
-
-export async function loadAuth() {
-  try {
-    for (const user of JSON.parse(await readFile(usersFile(), 'utf8'))) users.set(user.id, user)
-  } catch {
-    /* first run */
+// ── mapping ─────────────────────────────────────────────────────────────────
+const toUser = (r) =>
+  r && {
+    id: r.id,
+    username: r.username,
+    email: r.email || null,
+    role: r.role,
+    plan: r.plan,
+    suspended: Boolean(r.suspended),
+    createdAt: Number(r.created_at),
+    lastLoginAt: r.last_login_at ? Number(r.last_login_at) : null,
   }
-  try {
-    const now = Date.now()
-    for (const [hash, record] of JSON.parse(await readFile(sessionsFile(), 'utf8'))) {
-      if (record.expiresAt > now) sessions.set(hash, record)
-    }
-  } catch {
-    /* first run */
-  }
-  log(`auth: ${users.size} account(s), ${sessions.size} active session(s)`)
-}
 
 // ── passwords ───────────────────────────────────────────────────────────────
 async function hashPassword(password, salt = randomBytes(16).toString('hex')) {
@@ -68,7 +42,7 @@ async function verifyPassword(password, user) {
   return derived.length === stored.length && timingSafeEqual(derived, stored)
 }
 
-// ── validation ──────────────────────────────────────────────────────────────
+// ── validation & throttle ───────────────────────────────────────────────────
 const USERNAME_RE = /^[a-zA-Z0-9._-]{3,32}$/
 
 function validate({ username, password }) {
@@ -80,18 +54,6 @@ function validate({ username, password }) {
   }
 }
 
-const publicUser = (u) => ({
-  id: u.id,
-  username: u.username,
-  email: u.email || null,
-  role: u.role || 'user',
-  plan: u.plan || 'free',
-  suspended: Boolean(u.suspended),
-  createdAt: u.createdAt,
-  lastLoginAt: u.lastLoginAt || null,
-})
-
-// ── rate limiting ───────────────────────────────────────────────────────────
 function throttle(key, max = 8, windowMs = 10 * 60 * 1000) {
   const now = Date.now()
   const entry = attempts.get(key)
@@ -109,44 +71,55 @@ function throttle(key, max = 8, windowMs = 10 * 60 * 1000) {
 
 const clearThrottle = (key) => attempts.delete(key)
 
+// ── startup ─────────────────────────────────────────────────────────────────
+export async function loadAuth() {
+  const { rows } = await query('select count(*)::int as c from users')
+  const { rows: live } = await query('select count(*)::int as c from auth_sessions where expires_at > $1', [Date.now()])
+  log(`auth: ${rows[0].c} account(s), ${live[0].c} active session(s)`)
+}
+
 // ── accounts ────────────────────────────────────────────────────────────────
 export async function signup({ username, password, email }, ip = '') {
   throttle(`signup:${ip}`, 5)
   validate({ username, password })
 
-  const name = username.toLowerCase()
-  if ([...users.values()].some((u) => u.username.toLowerCase() === name)) {
-    throw Object.assign(new Error('That username is taken.'), { status: 409 })
-  }
-
   const { salt, hash } = await hashPassword(password)
-  const user = {
-    id: randomBytes(8).toString('hex'),
-    username,
-    email: email || '',
-    salt,
-    hash,
-    // Whoever registers first owns the instance.
-    role: users.size === 0 ? 'admin' : 'user',
-    plan: 'free',
-    suspended: false,
-    createdAt: Date.now(),
-    lastLoginAt: null,
+  const id = randomBytes(8).toString('hex')
+  const client = await db().connect()
+
+  try {
+    await client.query('begin')
+    // Serialise the "first account becomes admin" decision.
+    await client.query('select pg_advisory_xact_lock(918273465)')
+    const { rows: existing } = await client.query('select count(*)::int as c from users')
+    const role = existing[0].c === 0 ? 'admin' : 'user'
+
+    const { rows } = await client.query(
+      `insert into users (id, username, email, salt, hash, role, plan, created_at)
+       values ($1, $2, $3, $4, $5, $6, 'free', $7) returning *`,
+      [id, username, email || '', salt, hash, role, Date.now()]
+    )
+    await client.query('commit')
+    log(`auth: account created "${username}" (${role})`)
+    return toUser(rows[0])
+  } catch (err) {
+    await client.query('rollback').catch(() => {})
+    if (err.code === '23505') throw Object.assign(new Error('That username is taken.'), { status: 409 })
+    throw err
+  } finally {
+    client.release()
   }
-  users.set(user.id, user)
-  await persistUsers()
-  log(`auth: account created "${user.username}"`)
-  return publicUser(user)
 }
 
 export async function login({ username, password }, ip = '') {
   const name = (username || '').toLowerCase()
   throttle(`login:${ip}:${name}`)
 
-  const user = [...users.values()].find((u) => u.username.toLowerCase() === name)
-  // Same message and similar timing whether the account exists or not.
+  const { rows } = await query('select * from users where lower(username) = $1', [name])
+  const user = rows[0]
+
   if (!user) {
-    await hashPassword(password || 'x')
+    await hashPassword(password || 'x') // keep the timing similar
     throw Object.assign(new Error('Wrong username or password.'), { status: 401 })
   }
   if (!(await verifyPassword(password || '', user))) {
@@ -156,55 +129,50 @@ export async function login({ username, password }, ip = '') {
     throw Object.assign(new Error('This account is suspended. Contact the administrator.'), { status: 403 })
   }
 
-  user.lastLoginAt = Date.now()
-  await persistUsers()
-  clearThrottle(`login:${ip}:${name}`)
+  const now = Date.now()
+  await query('update users set last_login_at = $1 where id = $2', [now, user.id])
 
   const token = newToken()
-  sessions.set(sha256(token), { userId: user.id, expiresAt: Date.now() + SESSION_TTL_MS })
-  await persistSessions()
-  return { token, user: publicUser(user) }
+  await query('insert into auth_sessions (token_hash, user_id, expires_at) values ($1, $2, $3)', [
+    sha256(token), user.id, now + SESSION_TTL_MS,
+  ])
+  clearThrottle(`login:${ip}:${name}`)
+
+  return { token, user: toUser({ ...user, last_login_at: now }) }
 }
 
-export function userFromToken(token) {
+export async function userFromToken(token) {
   if (!token) return null
-  const record = sessions.get(sha256(token))
-  if (!record) return null
-  if (record.expiresAt < Date.now()) {
-    sessions.delete(sha256(token))
-    return null
-  }
-  const user = users.get(record.userId)
-  return user ? publicUser(user) : null
+  const { rows } = await query(
+    `select u.* from auth_sessions s join users u on u.id = s.user_id
+     where s.token_hash = $1 and s.expires_at > $2`,
+    [sha256(token), Date.now()]
+  )
+  if (!rows.length) return null
+  return toUser(rows[0])
 }
 
 export async function logout(token) {
   if (!token) return
-  sessions.delete(sha256(token))
-  await persistSessions()
+  await query('delete from auth_sessions where token_hash = $1', [sha256(token)])
 }
 
 // ── password reset ──────────────────────────────────────────────────────────
-/**
- * Always resolves, whether or not the account exists, so the endpoint cannot be
- * used to discover usernames.
- */
 export async function requestReset({ username }, origin, ip = '') {
   throttle(`reset:${ip}`, 5)
-  const user = [...users.values()].find((u) => u.username.toLowerCase() === (username || '').toLowerCase())
+  const { rows } = await query('select * from users where lower(username) = $1', [(username || '').toLowerCase()])
+  const user = rows[0]
   if (!user) return { delivered: 'none' }
 
   const token = newToken()
-  user.resetHash = sha256(token)
-  user.resetExpires = Date.now() + RESET_TTL_MS
-  await persistUsers()
+  await query('update users set reset_hash = $1, reset_expires = $2 where id = $3', [
+    sha256(token), Date.now() + RESET_TTL_MS, user.id,
+  ])
 
   const link = `${origin || ''}/?reset=${token}`
-
   if (await sendResetEmail(user, link)) return { delivered: 'email' }
 
-  // No SMTP configured: keep the link for the admin endpoint instead.
-  manualResets.set(user.username.toLowerCase(), { link, expiresAt: user.resetExpires })
+  manualResets.set(user.username.toLowerCase(), { link, expiresAt: Date.now() + RESET_TTL_MS })
   log(`auth: reset link for "${user.username}" (email not configured): ${link}`)
   return { delivered: 'manual' }
 }
@@ -222,26 +190,93 @@ export async function resetPassword({ token, password }, ip = '') {
     throw Object.assign(new Error(`Password must be at least ${MIN_PASSWORD} characters.`), { status: 400 })
   }
 
-  const hash = sha256(token)
-  const user = [...users.values()].find((u) => u.resetHash && u.resetHash === hash)
-  if (!user || !user.resetExpires || user.resetExpires < Date.now()) {
+  const { rows } = await query(
+    'select * from users where reset_hash = $1 and reset_expires > $2',
+    [sha256(token), Date.now()]
+  )
+  const user = rows[0]
+  if (!user) {
     throw Object.assign(new Error('This reset link has expired. Request a new one.'), { status: 400 })
   }
 
-  const { salt, hash: newHash } = await hashPassword(password)
-  user.salt = salt
-  user.hash = newHash
-  delete user.resetHash
-  delete user.resetExpires
-  await persistUsers()
-
-  // Every existing session dies with the old password.
-  for (const [key, record] of sessions) if (record.userId === user.id) sessions.delete(key)
-  await persistSessions()
+  const { salt, hash } = await hashPassword(password)
+  await query('update users set salt = $1, hash = $2, reset_hash = null, reset_expires = null where id = $3', [
+    salt, hash, user.id,
+  ])
+  // Every existing sign-in dies with the old password.
+  await query('delete from auth_sessions where user_id = $1', [user.id])
   manualResets.delete(user.username.toLowerCase())
 
   log(`auth: password reset for "${user.username}"`)
-  return publicUser(user)
+  return toUser(user)
+}
+
+// ── account management ──────────────────────────────────────────────────────
+export async function findUser(id) {
+  const { rows } = await query('select * from users where id = $1', [id])
+  return rows.length ? toUser(rows[0]) : null
+}
+
+export async function listUsers() {
+  const { rows } = await query('select * from users order by created_at asc')
+  return rows.map(toUser)
+}
+
+export const userCount = async () => (await query('select count(*)::int as c from users')).rows[0].c
+
+export async function updateUser(id, patch) {
+  const sets = []
+  const values = []
+  const add = (column, value) => {
+    values.push(value)
+    sets.push(`${column} = $${values.length}`)
+  }
+
+  if (patch.email !== undefined) add('email', String(patch.email).slice(0, 160))
+  if (patch.role && ['admin', 'user'].includes(patch.role)) add('role', patch.role)
+  if (patch.suspended !== undefined) add('suspended', Boolean(patch.suspended))
+  if (patch.plan) add('plan', String(patch.plan))
+
+  if (!sets.length) return findUser(id)
+
+  values.push(id)
+  const { rows } = await query(
+    `update users set ${sets.join(', ')} where id = $${values.length} returning *`,
+    values
+  )
+  if (!rows.length) throw Object.assign(new Error('Account not found.'), { status: 404 })
+  return toUser(rows[0])
+}
+
+export async function changePassword(id, { current, next }, ip = '') {
+  throttle(`password:${ip}`, 6)
+  const { rows } = await query('select * from users where id = $1', [id])
+  const user = rows[0]
+  if (!user) throw Object.assign(new Error('Account not found.'), { status: 404 })
+  if (!(await verifyPassword(current || '', user))) {
+    throw Object.assign(new Error('Current password is wrong.'), { status: 401 })
+  }
+  if ((next || '').length < MIN_PASSWORD) {
+    throw Object.assign(new Error(`Password must be at least ${MIN_PASSWORD} characters.`), { status: 400 })
+  }
+
+  const { salt, hash } = await hashPassword(next)
+  await query('update users set salt = $1, hash = $2 where id = $3', [salt, hash, id])
+  await query('delete from auth_sessions where user_id = $1', [id])
+  return toUser(user)
+}
+
+export async function activeSessionCount(userId) {
+  const { rows } = await query(
+    'select count(*)::int as c from auth_sessions where user_id = $1 and expires_at > $2',
+    [userId, Date.now()]
+  )
+  return rows[0].c
+}
+
+/** Housekeeping: drop expired sign-in rows. */
+export async function pruneAuthSessions() {
+  await query('delete from auth_sessions where expires_at < $1', [Date.now()])
 }
 
 // ── optional email delivery ─────────────────────────────────────────────────
@@ -258,7 +293,7 @@ async function sendResetEmail(user, link) {
     })
     await transport.sendMail({
       from: process.env.SMTP_FROM || 'no-reply@localhost',
-      to: user.email,
+      to: process.env.SMTP_TO || user.email,
       subject: 'Reset your password',
       text: `Use this link within 30 minutes to set a new password:\n\n${link}\n\nIf you did not ask for this, ignore the email.`,
     })
@@ -267,54 +302,6 @@ async function sendResetEmail(user, link) {
     log('auth: could not send the reset email:', err?.message || err)
     return false
   }
-}
-
-export const userCount = () => users.size
-
-// ── account management (profile, security, admin) ───────────────────────────
-export function findUser(id) {
-  const user = users.get(id)
-  return user ? publicUser(user) : null
-}
-
-export function listUsers() {
-  return [...users.values()].map(publicUser).sort((a, b) => a.createdAt - b.createdAt)
-}
-
-export async function updateUser(id, patch) {
-  const user = users.get(id)
-  if (!user) throw Object.assign(new Error('Account not found.'), { status: 404 })
-  if (patch.email !== undefined) user.email = String(patch.email).slice(0, 160)
-  if (patch.role && ['admin', 'user'].includes(patch.role)) user.role = patch.role
-  if (patch.suspended !== undefined) user.suspended = Boolean(patch.suspended)
-  if (patch.plan) user.plan = patch.plan
-  await persistUsers()
-  return publicUser(user)
-}
-
-export async function changePassword(id, { current, next }, ip = '') {
-  throttle(`password:${ip}`, 6)
-  const user = users.get(id)
-  if (!user) throw Object.assign(new Error('Account not found.'), { status: 404 })
-  if (!(await verifyPassword(current || '', user))) {
-    throw Object.assign(new Error('Current password is wrong.'), { status: 401 })
-  }
-  if ((next || '').length < MIN_PASSWORD) {
-    throw Object.assign(new Error(`Password must be at least ${MIN_PASSWORD} characters.`), { status: 400 })
-  }
-  const { salt, hash } = await hashPassword(next)
-  user.salt = salt
-  user.hash = hash
-  await persistUsers()
-
-  // Keep the caller signed in, drop every other device.
-  for (const [key, record] of sessions) if (record.userId === user.id) sessions.delete(key)
-  await persistSessions()
-  return publicUser(user)
-}
-
-export function activeSessionCount(userId) {
-  return [...sessions.values()].filter((s) => s.userId === userId).length
 }
 
 export const authInternals = { MIN_PASSWORD, RESET_TTL_MS, SESSION_TTL_MS }

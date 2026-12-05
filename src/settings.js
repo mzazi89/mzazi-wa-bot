@@ -1,12 +1,7 @@
-import { document } from './store.js'
+import { query } from './db.js'
 import { config } from './config.js'
 
-/**
- * Per-bot settings override the global defaults from .env, so two numbers can
- * behave differently (different prefix, one in groups and one not).
- */
-const store = document('bot-settings', {})
-
+/** Global defaults, overridable per bot in Postgres. */
 export const defaults = () => ({
   prefix: config.prefix,
   readMessages: config.readMessages,
@@ -15,13 +10,12 @@ export const defaults = () => ({
   greeting: '',
 })
 
-export async function getSettings(sessionId) {
-  const all = await store.get()
-  return { ...defaults(), ...(all[sessionId] || {}) }
+export async function getSettings(botId) {
+  const { rows } = await query('select data from bot_settings where bot_id = $1', [botId])
+  return { ...defaults(), ...(rows[0]?.data || {}) }
 }
 
-export async function saveSettings(sessionId, patch) {
-  const all = await store.get()
+export async function saveSettings(botId, patch) {
   const clean = {}
   if (patch.prefix !== undefined) clean.prefix = String(patch.prefix).slice(0, 3)
   if (patch.readMessages !== undefined) clean.readMessages = Boolean(patch.readMessages)
@@ -29,13 +23,15 @@ export async function saveSettings(sessionId, patch) {
   if (patch.respondToGroups !== undefined) clean.respondToGroups = Boolean(patch.respondToGroups)
   if (patch.greeting !== undefined) clean.greeting = String(patch.greeting).slice(0, 280)
 
-  const next = { ...(all[sessionId] || {}), ...clean }
-  await store.set({ ...all, [sessionId]: next })
-  return { ...defaults(), ...next }
+  const { rows } = await query(
+    `insert into bot_settings (bot_id, data) values ($1, $2::jsonb)
+     on conflict (bot_id) do update set data = bot_settings.data || excluded.data
+     returning data`,
+    [botId, JSON.stringify(clean)]
+  )
+  return { ...defaults(), ...(rows[0]?.data || {}) }
 }
 
-export async function forgetSettings(sessionId) {
-  const all = await store.get()
-  const { [sessionId]: _removed, ...rest } = all
-  await store.set(rest)
+export async function forgetSettings(botId) {
+  await query('delete from bot_settings where bot_id = $1', [botId])
 }

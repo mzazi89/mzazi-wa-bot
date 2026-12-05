@@ -39,7 +39,8 @@ Edit `.env`:
 | `MZAZI_AUTO_FOLLOW_CHANNEL` | empty | Fork feature — left disabled, see notes below |
 | `MZAZI_BANNER` | `0` | `1` re-enables the fork's rainbow startup banner |
 | `PORT` | `3000` | Port the web dashboard listens on |
-| `DATA_DIR` | `data` | Where sessions are stored in web mode (mount a disk here on Render) |
+| `DATABASE_URL` | — | **Required.** Postgres connection string. Accounts, bots, bot settings, WhatsApp credentials, announcements, invoices and the event log all live here |
+| `DATA_DIR` | `data` | Only used for the per-bot lock file; credentials are in the database |
 | `ALLOW_SIGNUP` | `true` | `false` closes registration after the first account exists |
 | `ADMIN_TOKEN` | empty | Optional. Lets the owner fetch a password-reset link when SMTP is not configured |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty | Optional SMTP so "forgot password" can email the reset link |
@@ -67,6 +68,34 @@ writes the credentials to `session/`.
 In both modes the code is requested the moment the socket reports it needs linking, so
 there is no QR to scan. If a code expires before you type it, restart to get a fresh one.
 
+## Storage: Postgres
+
+Everything persistent is in one Postgres database; the schema is created on first boot
+(`create table if not exists`, so restarts are safe). No migration step is needed.
+
+| Table | Holds |
+| --- | --- |
+| `users` | accounts: username, scrypt hash + salt, role, plan, suspended flag, reset token |
+| `auth_sessions` | sign-in cookies, stored as hashes with an expiry |
+| `bots` | one row per WhatsApp number, with its owner |
+| `wa_auth` | **the WhatsApp credentials** — `creds` plus one row per Signal key (`BufferJSON`-encoded) |
+| `bot_settings` | per-bot prefix, read receipts, presence, group policy, greeting |
+| `events` | activity log behind the bot console and the admin log page |
+| `announcements`, `payments`, `system_settings` | admin content, invoices, platform settings |
+
+Because the credentials are rows rather than files, a redeploy or a container restart
+reconnects every number without re-pairing — the problem a persistent disk was solving.
+Deleting a bot cascades to its credentials and settings.
+
+Set it in `.env` (or in the Render dashboard, since it is a secret):
+
+```
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+```
+
+Neon, Supabase, Render Postgres and a local `postgres:16` all work; nothing uses
+extensions beyond `pgcrypto`-free plain SQL.
+
 ## Web dashboard — pairing page and multiple numbers
 
 ```bash
@@ -80,15 +109,9 @@ card flips to **connected** by itself once the code is typed on the phone.
 
 Every number gets its own card, its own auth folder and its own socket:
 
-```
-data/
-  sessions.json            # id, label, phone, created
-  sessions/
-    main/auth/*.json       # WhatsApp credentials for one number
-    support/auth/*.json
-```
-
-Sessions reload on boot, so a redeploy or restart does not force anyone to pair again.
+Bots reload from Postgres on boot, so a redeploy or restart does not force anyone to pair
+again. `DATA_DIR/sessions/<id>/` now only holds a lock file that stops two processes from
+opening the same bot.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -148,8 +171,7 @@ curl -H "x-admin-token: $ADMIN_TOKEN" \
 Reset links are single-use and expire after 30 minutes. Sign-in, signup and reset are rate
 limited per IP (8 attempts / 10 minutes for login, 5 for signup and reset requests).
 
-Accounts are stored in `DATA_DIR/users.json` — on Render that means the disk. Without one,
-a redeploy takes the account with it.
+Accounts are rows in Postgres, so they survive redeploys without a disk.
 
 **One process per session.** Each session writes a `session.lock` with its pid. A second
 process that tries to open the same session refuses to start with
@@ -252,6 +274,8 @@ src/session.js      one WhatsApp account: socket, pairing, lock, watchdog
 src/manager.js      loads, persists and watches every session
 src/server.js       HTTP API + serves the dashboard
 src/auth.js         accounts, scrypt hashing, sessions, password reset, rate limits
+src/db.js           Postgres pool + schema
+src/dbAuthState.js  Baileys auth state stored in Postgres
 src/web/index.html  shell: auth screens + sidebar layout (no build step, no CDN)
 src/web/assets/     router, views for user, admin and public pages
 src/routes.js       account, plans, admin and announcement endpoints

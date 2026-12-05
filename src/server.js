@@ -9,6 +9,7 @@ import {
   loadAuth, signup, login, logout, userFromToken, requestReset,
   resetPassword, pendingReset, userCount, findUser, authInternals,
 } from './auth.js'
+import { initDb, closeDb } from './db.js'
 import { mountRoutes, maintenanceGuard, removeBotExtras, PLANS } from './routes.js'
 import { recordEvent } from './eventLog.js'
 
@@ -30,6 +31,7 @@ const originOf = (req) =>
   process.env.PUBLIC_URL || `${req.protocol}://${req.get('host') || 'localhost'}`
 
 export async function createApp() {
+  await initDb()
   const manager = new SessionManager({ dataDir: config.dataDir })
   await manager.load()
   await loadAuth()
@@ -40,10 +42,10 @@ export async function createApp() {
   app.use('/assets', express.static(path.join(here, 'web', 'assets'), { maxAge: '1h' }))
   app.use('/api', maintenanceGuard)
 
-  const userOf = (req) => userFromToken(cookies(req)[COOKIE] || req.get('x-session-token'))
+  const userOf = async (req) => userFromToken(cookies(req)[COOKIE] || req.get('x-session-token'))
 
-  const guard = (req, res, next) => {
-    const user = userOf(req)
+  const guard = async (req, res, next) => {
+    const user = await userOf(req)
     if (!user) return res.status(401).json({ error: 'Sign in to continue.' })
     req.user = user
     next()
@@ -67,14 +69,16 @@ export async function createApp() {
     })
   })
 
-  app.get('/api/auth/me', (req, res) => {
-    res.json({ user: userOf(req), allowSignup: config.allowSignup || userCount() === 0 })
+  app.get('/api/auth/me', async (req, res) => {
+    const user = await userOf(req)
+    const accounts = await userCount()
+    res.json({ user, allowSignup: config.allowSignup || accounts === 0 })
   })
 
   // ── auth ──────────────────────────────────────────────────────────────────
   app.post('/api/auth/signup', async (req, res) => {
     try {
-      if (!config.allowSignup && userCount() > 0) {
+      if (!config.allowSignup && (await userCount()) > 0) {
         return res.status(403).json({ error: 'Registration is closed on this server.' })
       }
       const user = await signup(req.body || {}, req.ip)
@@ -229,6 +233,7 @@ export async function startServer() {
     process.on(signal, async () => {
       log(`${signal} received — closing sockets`)
       await Promise.allSettled([...manager.sessions.values()].map((s) => s.stop()))
+      await closeDb()
       process.exit(0)
     })
   }

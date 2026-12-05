@@ -17,7 +17,10 @@ export const config = {
   // Optional: lets the owner read a password-reset link when SMTP is not set up.
   adminToken: process.env.ADMIN_TOKEN || '',
 
-  // Where session credentials live in server mode. On Render mount a disk here.
+  // Accounts, bots, WhatsApp credentials and settings all live in Postgres.
+  databaseUrl: process.env.DATABASE_URL || '',
+
+  // Only used for the per-bot lock file; credentials are in the database.
   dataDir: path.resolve(process.env.DATA_DIR || 'data'),
 
   // Command prefix. Use '' to let the bot answer every private message.
