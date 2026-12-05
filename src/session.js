@@ -154,9 +154,7 @@ export class Session {
       },
       logger: baileysLogger,
       browser: Browsers.ubuntu('Chrome'),
-      // Announce the device as available: with `false` the server queues
-      // messages for the next reconnect instead of pushing them live.
-      markOnlineOnConnect: true,
+      markOnlineOnConnect: false,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
       keepAliveIntervalMs: 15_000,

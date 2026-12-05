@@ -243,6 +243,21 @@ export async function botDetail(ctx) {
       </div>
       <div class="sessions">${botCard(bot, bot.settings?.prefix || '.')}</div>
       <div class="section">
+        ${sectionHead('Test a command', 'Runs the real dispatcher without sending anything to WhatsApp')}
+        <div class="panel pad">
+          <form id="testForm" class="new" style="grid-template-columns:1fr auto">
+            <div>
+              <label for="testCmd">Command</label>
+              <input type="text" id="testCmd" value=".ping" placeholder=".ping" />
+            </div>
+            <button class="primary" type="submit" id="testBtn" style="width:auto">Run</button>
+          </form>
+          <pre id="testOut" class="mono" style="display:none;margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);white-space:pre-wrap"></pre>
+          <div class="meta">Use this to tell a broken command apart from a message WhatsApp never delivered.</div>
+        </div>
+      </div>
+
+      <div class="section">
         ${sectionHead('Configuration', 'Applied the next time this bot starts')}
         <div class="panel pad">
           <dl class="kv">
@@ -263,6 +278,26 @@ export async function botDetail(ctx) {
       root.addEventListener('click', (e) => {
         const go = e.target.closest('[data-go]')
         if (go) c.go(go.dataset.go.replace('#', ''))
+      })
+
+      root.querySelector('#testForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault()
+        const out = root.querySelector('#testOut')
+        const btn = root.querySelector('#testBtn')
+        btn.disabled = true
+        try {
+          const result = await c.api(`/api/sessions/${encodeURIComponent(id)}/test`, {
+            method: 'POST',
+            body: JSON.stringify({ command: root.querySelector('#testCmd').value }),
+          })
+          out.style.display = 'block'
+          out.textContent = `${result.reply}\n\n— ${result.command} answered in ${result.ms} ms`
+        } catch (err) {
+          out.style.display = 'block'
+          out.textContent = `Error: ${err.message}`
+        } finally {
+          btn.disabled = false
+        }
       })
     },
   }

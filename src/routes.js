@@ -1,7 +1,7 @@
 import { query } from './db.js'
 import { listEvents, recordEvent } from './eventLog.js'
 import { getSettings, saveSettings, forgetSettings, defaults } from './settings.js'
-import { commandList } from './commands.js'
+import { commandList, runCommand, isCommand } from './commands.js'
 import { config } from './config.js'
 import {
   findUser, listUsers, updateUser, changePassword, activeSessionCount,
@@ -187,6 +187,54 @@ export function mountRoutes(app, { manager, guard }) {
     await session.restart().catch(() => {})
     await recordEvent({ type: 'settings', message: `Settings updated for ${session.name}`, sessionId: session.id, userId: req.user.id })
     res.json({ settings })
+  })
+
+  /**
+   * Runs a command through the real dispatcher and returns the reply text,
+   * without sending anything to WhatsApp. Separates "command is broken" from
+   * "WhatsApp did not deliver the message".
+   */
+  app.post('/api/sessions/:id/test', guard, async (req, res) => {
+    const session = manager.get(req.params.id, req.user.id)
+    if (!session) return res.status(404).json({ error: 'Bot not found.' })
+
+    const settings = await getSettings(session.id)
+    const raw = String(req.body?.command || 'ping').trim()
+    const name = raw.replace(/^[^a-z0-9]+/i, '').split(/\s+/)[0].toLowerCase()
+    if (!isCommand(name)) return res.status(400).json({ error: `Unknown command "${name}".` })
+
+    const parts = raw.replace(/^[^a-z0-9]+/i, '').split(/\s+/)
+    const text = parts.slice(1).join(' ')
+    const replies = []
+    const started = Date.now()
+
+    const ok = await runCommand({
+      command: name,
+      sock: session.sock || {
+        groupMetadata: async () => ({ subject: 'Test group', desc: '', creation: 0, participants: [] }),
+      },
+      msg: { key: { remoteJid: `${req.user.id}@test`, fromMe: false }, pushName: req.user.username },
+      jid: `${req.user.id}@test`,
+      sender: `${req.user.id}@test`,
+      isGroup: false,
+      args: parts.slice(1),
+      text,
+      reply: async (body) => { replies.push(body) },
+      startedAt: started,
+      humanUptime: (sec) => `${Math.round(sec)}s`,
+      settings,
+    }).catch((err) => {
+      replies.push(`error: ${err?.message || err}`)
+      return false
+    })
+
+    res.json({
+      ok: Boolean(ok),
+      command: name,
+      reply: replies.join('\n---\n') || '(no reply produced)',
+      ms: Date.now() - started,
+      prefix: settings.prefix,
+    })
   })
 
   app.get('/api/sessions/:id/logs', guard, async (req, res) => {
