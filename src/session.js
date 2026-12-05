@@ -99,15 +99,22 @@ export class Session {
     }, seconds * 1000)
   }
 
+  /**
+   * The old design used a moving watermark and dropped anything older than it.
+   * That silently ate real commands: a replay of other chats advanced the
+   * watermark past a command that then arrived in a later batch. Now a *fixed*
+   * floor is set once per boot (recent history only) and everything after it is
+   * accepted; duplicates are stopped by message id instead.
+   */
   async #loadWatermark() {
+    this.floor = Date.now() - 10 * 60_000
+    this.watermark = this.floor
+
     const { rows } = await query(
-      'select last_seen_at, last_msg_id, last_msg_jid from bots where id = $1',
+      'select last_msg_id, last_msg_jid, last_seen_at from bots where id = $1',
       [this.id]
     )
     const row = rows[0] || {}
-    // First run: answer the last few minutes only, never the whole history.
-    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now() - 2 * 60_000
-    // Survives a restart, so on-demand history can be requested straight away.
     if (row.last_msg_id && row.last_msg_jid) {
       this.lastKey = { remoteJid: row.last_msg_jid, fromMe: false, id: row.last_msg_id }
       this.lastTs = Number(row.last_seen_at) || 0
@@ -115,6 +122,7 @@ export class Session {
   }
 
   async #advanceWatermark(ts, msg) {
+    // Bookkeeping only: the newest message we have read, shown in the dashboard.
     if (!ts || ts <= this.watermark) return
     this.watermark = ts
     await query(
@@ -233,9 +241,16 @@ export class Session {
 
     // Anything the bot sends is a valid anchor for on-demand history, so the
     // sync cursor exists even before the first inbound message.
+    this.ownTexts = new Set()
+
     const sendOriginal = socket.sendMessage.bind(socket)
     socket.sendMessage = async (...args) => {
       const result = await sendOriginal(...args)
+      const sentText = typeof args[1]?.text === 'string' ? args[1].text : ''
+      if (sentText) {
+        this.ownTexts.add(sentText.slice(0, 200))
+        if (this.ownTexts.size > 40) this.ownTexts.delete(this.ownTexts.values().next().value)
+      }
       const key = result?.key
       if (key?.id) {
         this.lastKey = { remoteJid: key.remoteJid, fromMe: true, id: key.id }
@@ -323,7 +338,12 @@ export class Session {
       })
       if (!fresh.length) return
       await Promise.allSettled(
-        fresh.map((msg) =>
+        fresh
+          .filter((msg) => {
+            const text = msg.message?.conversation || msg.message?.extendedTextMessage?.text || ''
+            return !(msg.key?.fromMe && text && this.ownTexts?.has(text.slice(0, 200)))
+          })
+          .map((msg) =>
           this.handler
             .handleMessage(msg)
             .catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
