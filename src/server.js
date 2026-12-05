@@ -238,7 +238,9 @@ export async function createApp() {
     const { recentLogs } = await import('./logger.js')
     const bot = manager.list()[0]
     res.json({
-      bot: bot ? { id: bot.id, phone: bot.phoneNumber, status: bot.status, connected: bot.connected } : null,
+      // Full session view: status, connectedAt and how long the socket has been
+      // silent. A missing field here earlier made a silence check meaningless.
+      bot: bot || null,
       logs: recentLogs(Number(req.query.limit || 150)),
     })
   })
