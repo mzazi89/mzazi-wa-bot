@@ -3,7 +3,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { config } from './config.js'
 import { log } from './logger.js'
-import { loadCommands } from './commands/index.js'
 import { SessionManager } from './manager.js'
 import { recentInbound } from './inboundLog.js'
 
@@ -20,8 +19,7 @@ const readToken = (req) =>
   ''
 
 export async function createApp() {
-  const commands = await loadCommands()
-  const manager = new SessionManager({ dataDir: config.dataDir, commands })
+  const manager = new SessionManager({ dataDir: config.dataDir })
   await manager.load()
 
   const app = express()
@@ -122,7 +120,7 @@ export async function createApp() {
     res.status(500).json({ error: 'Internal error' })
   })
 
-  return { app, manager, commands }
+  return { app, manager }
 }
 
 export async function startServer() {

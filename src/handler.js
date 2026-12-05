@@ -3,12 +3,13 @@ import { config } from './config.js'
 import { log } from './logger.js'
 import { displayName, extractText, humanUptime, parseCommand } from './utils.js'
 import { recordInbound } from './inboundLog.js'
+import { isCommand, runCommand } from './commands.js'
 
 /**
  * Builds the message handler bound to one socket.
  * Kept separate from bot.js so it can be driven by tests with a real socket.
  */
-export function createHandler({ sock, commands, startedAt = Date.now(), label = '' }) {
+export function createHandler({ sock, startedAt = Date.now(), label = '' }) {
   // IDs of messages this bot sent, so a reply of ours can never be treated as a
   // command (e.g. ".echo .ping" in your own chat).
   const sentIds = new Set()
@@ -71,8 +72,7 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
       return
     }
 
-    const handler = commands.get(command)
-    if (!handler) {
+    if (!isCommand(command)) {
       recordInbound({ ...base, command, action: 'ignored: unknown command' })
       return
     }
@@ -89,29 +89,30 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
 
     // Cosmetic extras: fire and forget so they never sit in front of the reply.
     // Each of these is a separate round trip to WhatsApp.
-    if (config.readMessages && !isGroup) {
-      void sock.readMessages([msg.key]).catch(() => {})
+    // Guard the optional socket methods: during a reconnect Baileys can hand
+    // back a socket without them, and a decorative call must never break a reply.
+    if (config.readMessages && !isGroup && typeof sock.readMessages === 'function') {
+      void Promise.resolve(sock.readMessages([msg.key])).catch(() => {})
     }
-    if (config.sendPresence) {
-      void sock.sendPresenceUpdate('composing', jid).catch(() => {})
+    if (config.sendPresence && typeof sock.sendPresenceUpdate === 'function') {
+      void Promise.resolve(sock.sendPresenceUpdate('composing', jid)).catch(() => {})
     }
 
     log(`${displayName(msg)} (${sender}) -> ${command}`)
 
-    await handler
-      .run({
-        sock,
-        msg,
-        jid,
-        sender,
-        isGroup,
-        args,
-        text: rest,
-        reply,
-        commands,
-        startedAt,
-        humanUptime,
-      })
+    await runCommand({
+      command,
+      sock,
+      msg,
+      jid,
+      sender,
+      isGroup,
+      args,
+      text: rest,
+      reply,
+      startedAt,
+      humanUptime,
+    })
       .then(() => recordInbound({ ...base, command, action: `replied in ${Date.now() - t0} ms` }))
       .catch(async (err) => {
         log(`command "${command}" failed:`, err?.message || err)
@@ -119,8 +120,8 @@ export function createHandler({ sock, commands, startedAt = Date.now(), label = 
         await reply(`Sorry, "${command}" failed: ${err?.message || 'unknown error'}`).catch(() => {})
       })
 
-    if (config.sendPresence) {
-      void sock.sendPresenceUpdate('paused', jid).catch(() => {})
+    if (config.sendPresence && typeof sock.sendPresenceUpdate === 'function') {
+      void Promise.resolve(sock.sendPresenceUpdate('paused', jid)).catch(() => {})
     }
 
     log(`"${command}" answered in ${Date.now() - t0} ms`)

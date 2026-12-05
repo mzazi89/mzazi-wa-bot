@@ -144,24 +144,41 @@ it sends on your behalf.
 
 ## Adding a command
 
-Create one file in `src/commands/`, export a default object, and it is picked up on start:
+Commands live in one `switch` in [src/commands.js](src/commands.js):
 
 ```js
-// src/commands/hello.js
-export default {
-  name: 'hello',
-  aliases: ['hi'],
-  description: 'Say hello',
-  async run({ reply, text }) {
-    await reply(`Hello! ${text}`.trim())
-  },
+case "menu":
+  await reply("*" + config.botName + "*\n\n" + lines.join("\n"))
+  break
+```
+
+To add one: write a `case`, then add a line to `commandList` so it shows up in
+`.help` and is accepted by the dispatcher.
+
+```js
+// src/commands.js
+export const commandList = [
+  // ...
+  { name: 'sticker', aliases: ['s'], description: 'Turn an image into a sticker' },
+]
+
+// inside runCommand()
+case 'sticker':
+case 's': {
+  await reply('not implemented yet')
+  break
 }
 ```
 
-Every `run()` receives:
+Aliases are extra `case` labels falling through to the same block. Unknown words and
+messages without the prefix never reach the switch — `isCommand()` filters them first, so
+the bot stays silent instead of answering every message in a busy group.
+
+Every branch receives:
 
 ```js
 {
+  command,     // the matched name, already lower-cased
   sock,        // the Baileys socket — sendMessage, groupMetadata, downloadMediaMessage…
   msg,         // the raw WAMessage
   jid,         // chat id (person or group)
@@ -170,8 +187,7 @@ Every `run()` receives:
   args,        // array of words after the command
   text,        // everything after the command as one string
   reply,       // reply(text) — sends quoted to the same chat
-  commands,    // the loaded registry
-  startedAt,   // Date.now() at boot
+  startedAt,   // Date.now() at socket start
   humanUptime, // helper: seconds -> "1h 2m 5s"
 }
 ```
@@ -188,9 +204,10 @@ src/server.js       HTTP API + serves the pairing page
 src/web/index.html  the pairing page (no build step, no CDN)
 src/bot.js          socket, pairing-code login, reconnect, dispatch
 src/handler.js      message filter, command parsing, reply + error handling
+src/version.js      cached WhatsApp Web version (skips a fetch on every connect)
 scripts/keep-alive.sh  supervisor loop: restarts the bot if it exits
 src/config.js       env -> config object
-src/commands/       one file per command + the loader (index.js)
+src/commands.js     every command in one switch + the command list
 src/utils.js        text extraction, JID helpers, command parsing
 ```
 

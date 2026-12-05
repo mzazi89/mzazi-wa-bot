@@ -11,9 +11,8 @@ const FILE = 'sessions.json'
  * container does not force anyone to pair again.
  */
 export class SessionManager {
-  constructor({ dataDir, commands, watchdogMs = 15_000 }) {
+  constructor({ dataDir, watchdogMs = 15_000 }) {
     this.dataDir = dataDir
-    this.commands = commands
     this.sessions = new Map()
     this.watchdogMs = watchdogMs
   }
@@ -38,7 +37,6 @@ export class SessionManager {
         name: r.name,
         phoneNumber: r.phoneNumber,
         dataDir: this.dataDir,
-        commands: this.commands,
       })
       session.createdAt = r.createdAt || Date.now()
       this.sessions.set(session.id, session)
@@ -112,7 +110,6 @@ export class SessionManager {
       name: (name || '').trim() || `+${phone}`,
       phoneNumber: phone,
       dataDir: this.dataDir,
-      commands: this.commands,
     })
 
     this.sessions.set(id, session)

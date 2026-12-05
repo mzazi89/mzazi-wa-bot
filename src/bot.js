@@ -7,11 +7,9 @@ import makeWASocket, {
 } from 'mzazibaileys'
 import { config } from './config.js'
 import { logger, log } from './logger.js'
-import { loadCommands } from './commands/index.js'
 import { createHandler } from './handler.js'
 import { humanUptime } from './utils.js'
 
-const commands = await loadCommands()
 const startedAt = Date.now()
 
 const WATCHDOG_MS = 15_000
@@ -78,7 +76,7 @@ async function start() {
 
   sock = socket
 
-  const { handleMessage } = createHandler({ sock: socket, commands, startedAt })
+  const { handleMessage } = createHandler({ sock: socket, startedAt })
 
   socket.ev.on('creds.update', saveCreds)
 
@@ -109,7 +107,7 @@ async function start() {
       attempts = 0
       connectedAt = Date.now()
       log(`connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
-      log(`loaded ${commands.size} command aliases — prefix "${config.prefix}"`)
+      log(`commands ready — prefix "${config.prefix}"`)
     }
 
     if (connection === 'close') {
