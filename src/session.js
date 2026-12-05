@@ -53,6 +53,24 @@ export class Session {
     this.lastKey = null
     this.lastTs = 0
     this.flushTimer = null
+    this.refreshTimer = null
+    this.lastActivity = Date.now()
+  }
+
+  /**
+   * WhatsApp does not push messages you send from the paired phone to the other
+   * linked devices — they are delivered with the next history sync, which only
+   * happens when a connection opens. Rebuilding an idle socket therefore turns
+   * "never" into "within a minute". Set REFRESH_SECONDS=0 to disable.
+   */
+  #startIdleRefresh(seconds) {
+    clearInterval(this.refreshTimer)
+    if (!seconds) return
+    this.refreshTimer = setInterval(() => {
+      if (this.status !== 'open' || this.restarting) return
+      if (Date.now() - this.lastActivity < seconds * 1000) return
+      this.#scheduleRestart('idle refresh to collect queued messages', 500)
+    }, Math.min(seconds * 1000, 30_000))
   }
 
   /**
@@ -85,8 +103,8 @@ export class Session {
       [this.id]
     )
     const row = rows[0] || {}
-    // First run: do not answer the whole chat history.
-    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now()
+    // First run: answer the last few minutes only, never the whole history.
+    this.watermark = row.last_seen_at ? Number(row.last_seen_at) : Date.now() - 5 * 60_000
     // Survives a restart, so on-demand history can be requested straight away.
     if (row.last_msg_id && row.last_msg_jid) {
       this.lastKey = { remoteJid: row.last_msg_jid, fromMe: false, id: row.last_msg_id }
@@ -247,6 +265,7 @@ export class Session {
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
         this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 0))
+        this.#startIdleRefresh(Number(process.env.REFRESH_SECONDS ?? 60))
         void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 
@@ -385,6 +404,7 @@ export class Session {
   async stop() {
     this.stopped = true
     clearInterval(this.flushTimer)
+    clearInterval(this.refreshTimer)
     const old = this.sock
     this.sock = null
     this.status = 'idle'
