@@ -1,0 +1,277 @@
+import path from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  makeCacheableSignalKeyStore,
+  useMultiFileAuthState,
+} from 'mzazibaileys'
+import pino from 'pino'
+import { createHandler } from './handler.js'
+import { log } from './logger.js'
+
+const baileysLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'error' })
+
+/**
+ * One WhatsApp account = one Session = one Baileys socket + one auth folder.
+ * Everything is per-instance so many sessions can live in the same process.
+ */
+export class Session {
+  constructor({ id, name, phoneNumber, dataDir, commands }) {
+    this.id = id
+    this.name = name || id
+    this.phoneNumber = phoneNumber || ''
+    this.dir = path.join(dataDir, 'sessions', id)
+    this.commands = commands
+
+    this.status = 'idle' // idle | connecting | pairing | open | reconnecting | logged_out | error
+    this.pairingCode = null
+    this.error = null
+    this.connectedAt = null
+    this.createdAt = Date.now()
+
+    this.sock = null
+    this.handler = null
+    this.restarting = false
+    this.attempts = 0
+    this.stopped = false
+    this.groupCache = new Map()
+  }
+
+  get authDir() {
+    return path.join(this.dir, 'auth')
+  }
+
+  get lockFile() {
+    return path.join(this.dir, 'session.lock')
+  }
+
+  /**
+   * Two processes on the same auth folder fight over the Signal session: each
+   * reconnect kicks the other, keys diverge and messages fail with "Bad MAC".
+   * That looks exactly like a bot that keeps going to sleep. Refuse to start.
+   */
+  async #acquireLock() {
+    await mkdir(this.dir, { recursive: true })
+    try {
+      const raw = JSON.parse(await readFile(this.lockFile, 'utf8'))
+      if (raw.pid !== process.pid && isProcessAlive(raw.pid)) {
+        throw Object.assign(
+          new Error(`This session is already open in another process (pid ${raw.pid}). Stop that one first.`),
+          { status: 409 }
+        )
+      }
+    } catch (err) {
+      if (err.status === 409) throw err
+      // missing or unreadable lock file: safe to take over
+    }
+    await writeFile(this.lockFile, JSON.stringify({ pid: process.pid, at: Date.now() }))
+  }
+
+  async #releaseLock() {
+    try {
+      const raw = JSON.parse(await readFile(this.lockFile, 'utf8'))
+      if (raw.pid === process.pid) await rm(this.lockFile, { force: true })
+    } catch {
+      /* nothing to release */
+    }
+  }
+
+  toJSON() {
+    return {
+      id: this.id,
+      name: this.name,
+      phoneNumber: this.phoneNumber,
+      status: this.status,
+      pairingCode: this.pairingCode,
+      connected: this.status === 'open',
+      connectedAt: this.connectedAt,
+      createdAt: this.createdAt,
+      error: this.error,
+    }
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────────
+  async start() {
+    if (this.stopped) return
+    this.status = 'connecting'
+    this.error = null
+    await this.#acquireLock()
+
+    const { state, saveCreds } = await useMultiFileAuthState(this.authDir)
+    const { version } = await fetchLatestBaileysVersion()
+
+    const cachedGroupMetadata = async (jid) => {
+      const hit = this.groupCache.get(jid)
+      if (hit && Date.now() - hit.ts < 300_000) return hit.meta
+      const meta = await this.sock.groupMetadata(jid)
+      this.groupCache.set(jid, { meta, ts: Date.now() })
+      return meta
+    }
+
+    const socket = makeWASocket({
+      version,
+      cachedGroupMetadata,
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, baileysLogger),
+      },
+      logger: baileysLogger,
+      browser: Browsers.ubuntu('Chrome'),
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+      keepAliveIntervalMs: 15_000,
+      connectTimeoutMs: 20_000,
+      defaultQueryTimeoutMs: 20_000,
+      retryRequestDelayMs: 250,
+      maxMsgRetryCount: 3,
+    })
+
+    this.sock = socket
+    this.handler = createHandler({ sock: socket, commands: this.commands, startedAt: Date.now() })
+
+    socket.ev.on('creds.update', saveCreds)
+
+    const refreshGroup = async (id) => {
+      try {
+        this.groupCache.set(id, { meta: await socket.groupMetadata(id), ts: Date.now() })
+      } catch {
+        this.groupCache.delete(id)
+      }
+    }
+    socket.ev.on('groups.update', (events) => events.forEach((e) => void refreshGroup(e.id)))
+    socket.ev.on('group-participants.update', (e) => void refreshGroup(e.id))
+
+    socket.ev.on('connection.update', (update) => {
+      if (this.sock !== socket) return
+      const { connection, lastDisconnect, qr } = update
+
+      if (qr && this.phoneNumber) void this.#requestPairing(socket)
+
+      if (connection === 'open') {
+        this.attempts = 0
+        this.status = 'open'
+        this.connectedAt = Date.now()
+        this.pairingCode = null
+        log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
+      }
+
+      if (connection === 'close') {
+        const code = lastDisconnect?.error?.output?.statusCode
+        this.connectedAt = null
+
+        if (code === DisconnectReason.loggedOut) {
+          this.status = 'logged_out'
+          this.error = 'device was unlinked from the phone'
+          log(`[${this.id}] logged out`)
+          return
+        }
+
+        if (code === DisconnectReason.restartRequired) {
+          this.#scheduleRestart('restart required', 500)
+          return
+        }
+
+        this.#scheduleRestart(`connection closed (code ${code ?? 'unknown'})`, Math.min(3_000 * 2 ** Math.min(this.attempts, 3), 30_000))
+      }
+    })
+
+    socket.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify') return
+      await Promise.allSettled(
+        messages.map((msg) =>
+          this.handler.handleMessage(msg).catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
+        )
+      )
+    })
+  }
+
+  #scheduleRestart(reason, waitMs) {
+    if (this.stopped || this.restarting) return
+    this.restarting = true
+    this.attempts += 1
+    this.status = 'reconnecting'
+    log(`[${this.id}] reconnecting in ${Math.round(waitMs / 1000)}s — ${reason}`)
+
+    const old = this.sock
+    this.sock = null
+    Promise.resolve(old?.end(undefined)).catch(() => {})
+
+    setTimeout(async () => {
+      this.restarting = false
+      if (this.stopped) return
+      try {
+        await this.start()
+      } catch (err) {
+        this.status = 'error'
+        this.error = err?.message || String(err)
+        this.#scheduleRestart('start failed', 5_000)
+      }
+    }, waitMs)
+  }
+
+  async #requestPairing(socket) {
+    if (this.pairingCode || socket.authState.creds.registered) return
+    try {
+      const custom = process.env.PAIRING_CODE?.length === 8 ? process.env.PAIRING_CODE : undefined
+      const code = await socket.requestPairingCode(this.phoneNumber, custom)
+      this.pairingCode = code
+      this.status = 'pairing'
+      log(`[${this.id}] pairing code for ${this.phoneNumber}: ${code}`)
+    } catch (err) {
+      this.error = err?.message || String(err)
+      log(`[${this.id}] pairing code failed:`, this.error)
+    }
+  }
+
+  /** Called by the manager's watchdog. */
+  check() {
+    if (this.stopped || this.restarting || !this.sock) return
+    if (!this.sock.user) return // still waiting for the pairing code to be entered
+    const ws = this.sock.ws
+    const open = ws?.isOpen === true || ws?.readyState === 1 || ws?.readyState === 'open'
+    if (!open) this.#scheduleRestart('socket is not open', 1_000)
+  }
+
+  async restart() {
+    log(`[${this.id}] manual restart`)
+    const old = this.sock
+    this.sock = null
+    this.status = 'connecting'
+    this.pairingCode = null
+    await Promise.resolve(old?.end(undefined)).catch(() => {})
+    await this.start()
+  }
+
+  async stop() {
+    this.stopped = true
+    const old = this.sock
+    this.sock = null
+    this.status = 'idle'
+    await Promise.resolve(old?.end(undefined)).catch(() => {})
+    await this.#releaseLock()
+  }
+
+  /** Full logout: unlink the device and delete the stored credentials. */
+  async logout() {
+    try {
+      await this.sock?.logout()
+    } catch {
+      /* already unlinked */
+    }
+    await this.stop()
+    await rm(this.dir, { recursive: true, force: true })
+  }
+}
+
+function isProcessAlive(pid) {
+  if (!pid || typeof pid !== 'number') return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return err.code === 'EPERM'
+  }
+}
