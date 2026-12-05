@@ -107,6 +107,12 @@ export class Session {
    * accepted; duplicates are stopped by message id instead.
    */
   async #loadWatermark() {
+    const { rows: credRows } = await query(
+      'select 1 from wa_auth where bot_id = $1 and key = $2 limit 1',
+      [this.id, 'creds']
+    )
+    this.hasCreds = credRows.length > 0
+
     this.floor = Date.now() - 10 * 60_000
     this.watermark = this.floor
 
@@ -423,7 +429,14 @@ export class Session {
   }
 
   async #requestPairing(socket) {
-    if (this.pairingCode || socket.authState.creds.registered) return
+    // Never ask for a new code on a bot that is already linked. Doing so told
+    // WhatsApp to start a fresh registration on a live session: the stream then
+    // dropped with "restart required" and messages stopped arriving for minutes.
+    if (this.hasCreds || socket.authState.creds.registered) return
+    if (this.status === 'open') return
+    if (this.pairingCode) return
+    if (this.pairingAskedAt && Date.now() - this.pairingAskedAt < 5 * 60_000) return
+    this.pairingAskedAt = Date.now()
     try {
       const custom = process.env.PAIRING_CODE?.length === 8 ? process.env.PAIRING_CODE : undefined
       const code = await socket.requestPairingCode(this.phoneNumber, custom)
