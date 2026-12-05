@@ -231,7 +231,6 @@ export class Session {
       // available is not pushed new messages — it only receives replays when a
       // connection opens, which is exactly what our console kept showing.
       markOnlineOnConnect: true,
-      syncFullHistory: false,
       generateHighQualityLinkPreview: false,
       keepAliveIntervalMs: 15_000,
       connectTimeoutMs: 20_000,
