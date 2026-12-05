@@ -284,11 +284,6 @@ export class Session {
     // Some syncs deliver straight into the history stream rather than upsert.
     socket.ev.on('messaging-history.set', async ({ messages }) => {
       if (!messages?.length) return
-      void recordEvent({
-        type: 'upsert',
-        message: `history: ${messages.length} message(s) received from sync`,
-        sessionId: this.id,
-      }).catch(() => {})
       await ingest(messages, 'append')
     })
 
