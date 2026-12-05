@@ -300,6 +300,19 @@ export class Session {
     })
 
     const ingest = async (batch, kind) => {
+      // Live notifications are rare and precious: record their shape, so an
+      // "it doesn't answer" report can be traced to a concrete message.
+      if (kind === 'notify') {
+        for (const m of batch.slice(0, 5)) {
+          const shape = m.message ? Object.keys(m.message).join(',') : 'no-message'
+          void recordEvent({
+            type: 'notify',
+            message: `id=${m.key?.id || '?'} jid=${m.key?.remoteJid || '?'} fromMe=${Boolean(m.key?.fromMe)} body=${shape}`,
+            sessionId: this.id,
+          }).catch(() => {})
+        }
+      }
+
       const fresh = batch.filter((m) => {
         if (this.#seen(m.key?.id)) return false
         if (kind === 'notify') return true
