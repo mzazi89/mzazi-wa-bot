@@ -37,6 +37,7 @@ export class SessionManager {
         name: r.name,
         phoneNumber: r.phoneNumber,
         dataDir: this.dataDir,
+        owner: r.owner || null,
       })
       session.createdAt = r.createdAt || Date.now()
       this.sessions.set(session.id, session)
@@ -59,12 +60,17 @@ export class SessionManager {
     return this
   }
 
-  list() {
-    return [...this.sessions.values()].map((s) => s.toJSON())
+  list(owner) {
+    return [...this.sessions.values()]
+      .filter((s) => !owner || s.owner === owner)
+      .map((s) => s.toJSON())
   }
 
-  get(id) {
-    return this.sessions.get(id)
+  get(id, owner) {
+    const session = this.sessions.get(id)
+    if (!session) return null
+    if (owner && session.owner !== owner) return null
+    return session
   }
 
   async #persist() {
@@ -72,6 +78,7 @@ export class SessionManager {
       id: s.id,
       name: s.name,
       phoneNumber: s.phoneNumber,
+      owner: s.owner,
       createdAt: s.createdAt,
     }))
     await writeFile(this.storeFile, JSON.stringify(records, null, 2))
@@ -95,12 +102,12 @@ export class SessionManager {
     return id
   }
 
-  async create({ name, phoneNumber }) {
+  async create({ name, phoneNumber, owner = null }) {
     const phone = SessionManager.normalisePhone(phoneNumber)
     if (phone.length < 10 || phone.length > 15) {
       throw Object.assign(new Error('Enter the number with its country code, 10–15 digits (e.g. 254712345678).'), { status: 400 })
     }
-    if ([...this.sessions.values()].some((s) => s.phoneNumber === phone)) {
+    if ([...this.sessions.values()].some((s) => s.phoneNumber === phone && s.owner === owner)) {
       throw Object.assign(new Error('That number already has a session.'), { status: 409 })
     }
 
@@ -110,6 +117,7 @@ export class SessionManager {
       name: (name || '').trim() || `+${phone}`,
       phoneNumber: phone,
       dataDir: this.dataDir,
+      owner,
     })
 
     this.sessions.set(id, session)
@@ -124,22 +132,22 @@ export class SessionManager {
     return session
   }
 
-  async restart(id) {
-    const session = this.#require(id)
+  async restart(id, owner) {
+    const session = this.#require(id, owner)
     await session.restart()
     return session
   }
 
-  async remove(id) {
-    const session = this.#require(id)
+  async remove(id, owner) {
+    const session = this.#require(id, owner)
     await session.logout()
     this.sessions.delete(id)
     await rm(path.join(this.dataDir, 'sessions', id), { recursive: true, force: true })
     await this.#persist()
   }
 
-  #require(id) {
-    const session = this.sessions.get(id)
+  #require(id, owner) {
+    const session = this.get(id, owner)
     if (!session) throw Object.assign(new Error('Session not found.'), { status: 404 })
     return session
   }

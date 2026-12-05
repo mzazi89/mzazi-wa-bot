@@ -10,7 +10,12 @@ export const config = {
 
   // Web dashboard / pairing page
   port: Number(process.env.PORT || 3000),
-  dashboardToken: process.env.DASHBOARD_TOKEN || '',
+  // Auth: accounts live in DATA_DIR/users.json. The first signup is always
+  // allowed; after that ALLOW_SIGNUP=false closes registration.
+  allowSignup: String(process.env.ALLOW_SIGNUP ?? 'true').toLowerCase() !== 'false',
+
+  // Optional: lets the owner read a password-reset link when SMTP is not set up.
+  adminToken: process.env.ADMIN_TOKEN || '',
 
   // Where session credentials live in server mode. On Render mount a disk here.
   dataDir: path.resolve(process.env.DATA_DIR || 'data'),

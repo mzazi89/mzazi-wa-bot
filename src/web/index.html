@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light dark" />
-<title>Mzazi Bot — Sessions</title>
+<title>Mzazi Bot</title>
 <style>
   :root {
     --bg: #f6f7f9;
@@ -23,44 +23,32 @@
     --ok-bg: #e9f7ef;
     --info: #1c4e80;
     --info-bg: #eaf2fb;
-    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06);
+    --shadow: 0 1px 2px rgba(16,24,40,.06), 0 8px 24px rgba(16,24,40,.06);
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     --radius: 14px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0e1116;
-      --panel: #161b22;
-      --panel-2: #1c232c;
-      --text: #e8edf3;
-      --muted: #9aa5b1;
-      --line: #262e38;
-      --accent: #2fa36b;
-      --danger: #ff8b7e;
-      --danger-bg: #2a1715;
-      --warn: #e0b158;
-      --warn-bg: #2a2113;
-      --ok: #5fd39b;
-      --ok-bg: #12291f;
-      --info: #8ab6e6;
-      --info-bg: #14202e;
-      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+      --bg: #0e1116; --panel: #161b22; --panel-2: #1c232c; --text: #e8edf3; --muted: #9aa5b1;
+      --line: #262e38; --accent: #2fa36b; --danger: #ff8b7e; --danger-bg: #2a1715;
+      --warn: #e0b158; --warn-bg: #2a2113; --ok: #5fd39b; --ok-bg: #12291f;
+      --info: #8ab6e6; --info-bg: #14202e;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
     }
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
+    margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   .wrap { max-width: 960px; margin: 0 auto; padding: 28px 20px 64px; }
-  header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .wrap.narrow { max-width: 440px; padding-top: 8vh; }
+
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
   .logo {
-    width: 40px; height: 40px; border-radius: 11px; flex: none;
-    background: var(--accent); color: var(--accent-ink);
-    display: grid; place-items: center; font-weight: 600; font-size: 17px;
+    width: 40px; height: 40px; border-radius: 11px; flex: none; background: var(--accent);
+    color: var(--accent-ink); display: grid; place-items: center; font-weight: 600; font-size: 17px;
   }
   h1 { font-size: 19px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
   .sub { color: var(--muted); font-size: 13px; margin: 1px 0 0; }
@@ -68,159 +56,312 @@
   .dot.ok { background: var(--ok); }
   .spacer { flex: 1; }
 
-  .panel {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: var(--radius); box-shadow: var(--shadow);
-  }
-  .pad { padding: 18px 18px 20px; }
-  .panel h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
-  .panel .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .pad { padding: 20px 20px 22px; }
+  .panel h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .panel .hint { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
 
-  form.new { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
-  @media (max-width: 720px) { form.new { grid-template-columns: 1fr; } }
-  label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 5px; }
-  input[type=text], input[type=tel], input[type=password] {
-    width: 100%; padding: 10px 12px; border-radius: 10px;
-    border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
-    font-size: 14px; outline: none; transition: border-color .15s, box-shadow .15s;
+  label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin: 0 0 5px; }
+  .field { margin-bottom: 14px; }
+  input[type=text], input[type=tel], input[type=password], input[type=email] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); font-size: 14px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
   }
   input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .pw { position: relative; }
+  .pw button {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: transparent; border: 0; color: var(--muted); font-size: 12px; cursor: pointer;
+    padding: 6px 8px; border-radius: 7px;
+  }
+  .pw button:hover { color: var(--text); }
+  .pw input { padding-right: 62px; }
+
   button {
-    font: inherit; font-weight: 500; cursor: pointer; border-radius: 10px;
-    padding: 10px 16px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+    font: inherit; font-weight: 500; cursor: pointer; border-radius: 10px; padding: 10px 16px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
     transition: filter .15s, opacity .15s;
   }
   button:hover { filter: brightness(.97); }
   button:disabled { opacity: .55; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); width: 100%; }
   button.ghost { background: transparent; }
-  button.danger { color: var(--danger); background: transparent; border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
   button.small { padding: 7px 12px; font-size: 13px; }
+  button.danger { color: var(--danger); background: transparent; border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); }
+  button.link {
+    background: none; border: 0; color: var(--accent); padding: 0; font-size: 13px;
+    text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+  }
+
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .msg { font-size: 13px; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; display: none; }
+  .msg.show { display: block; }
+  .msg.err { background: var(--danger-bg); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 30%, transparent); }
+  .msg.info { background: var(--info-bg); color: var(--info); border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); }
+  .foot { text-align: center; font-size: 13px; color: var(--muted); margin-top: 16px; }
+
+  .userchip {
+    display: inline-flex; align-items: center; gap: 8px; background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 6px; font-size: 13px;
+  }
+  .avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+
+  form.new { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 720px) { form.new { grid-template-columns: 1fr; } }
 
   .sessions { display: grid; gap: 14px; margin-top: 20px; }
   .card { padding: 18px; }
   .card-top { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .card h3 { margin: 0; font-size: 15px; font-weight: 600; }
   .phone { color: var(--muted); font-size: 13px; font-family: var(--mono); }
-  .pill {
-    font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px;
-    border: 1px solid transparent; white-space: nowrap;
-  }
+  .pill { font-size: 12px; font-weight: 500; padding: 3px 10px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
   .pill.open { background: var(--ok-bg); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
   .pill.pairing, .pill.connecting, .pill.reconnecting { background: var(--warn-bg); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
   .pill.logged_out, .pill.error { background: var(--danger-bg); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
   .pill.idle { background: var(--info-bg); color: var(--info); border-color: color-mix(in srgb, var(--info) 30%, transparent); }
 
-  .code-box {
-    margin-top: 14px; padding: 14px 16px; border-radius: 12px;
-    background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
-  }
+  .code-box { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent); }
   .code-label { font-size: 12px; font-weight: 500; color: var(--warn); margin-bottom: 6px; }
   .code-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .code {
-    font-family: var(--mono); font-size: 26px; letter-spacing: .16em; font-weight: 600;
-    color: var(--text); user-select: all;
-  }
+  .code { font-family: var(--mono); font-size: 26px; letter-spacing: .16em; font-weight: 600; color: var(--text); user-select: all; }
   .steps { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
   .steps li { margin: 3px 0; }
   .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
   .meta { color: var(--muted); font-size: 12px; margin-top: 12px; }
-  .err { color: var(--danger); font-size: 13px; margin-top: 10px; }
+  .err-line { color: var(--danger); font-size: 13px; margin-top: 10px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 16px; font-size: 14px; }
 
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(12px);
     background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px;
-    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
-    max-width: 90vw;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-
-  .login { max-width: 380px; margin: 12vh auto 0; }
-  .login .pad { padding: 22px; }
   .hidden { display: none !important; }
-  footer { margin-top: 32px; color: var(--muted); font-size: 12px; text-align: center; }
-  code.inline { font-family: var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
+  code.inline { font-family: var(--mono); background: var(--panel-2); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
 </style>
 </head>
 <body>
-<div class="wrap">
+
+<!-- ── auth screens ─────────────────────────────────────────────────────── -->
+<div class="wrap narrow hidden" id="viewAuth">
   <header>
     <div class="logo">M</div>
     <div>
-      <h1 id="botName">Mzazi Bot</h1>
+      <h1 id="brandAuth">Mzazi Bot</h1>
+      <p class="sub">Sign in to manage your numbers</p>
+    </div>
+  </header>
+
+  <div class="msg" id="authMsg" role="alert" aria-live="polite"></div>
+
+  <!-- sign in -->
+  <section class="panel" id="paneLogin">
+    <div class="pad">
+      <h2>Sign in</h2>
+      <p class="hint">Use the username and password you registered.</p>
+      <form id="formLogin" novalidate>
+        <div class="field">
+          <label for="loginUser">Username</label>
+          <input type="text" id="loginUser" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </div>
+        <div class="field">
+          <label for="loginPass">Password</label>
+          <div class="pw">
+            <input type="password" id="loginPass" autocomplete="current-password" required />
+            <button type="button" data-reveal="loginPass">Show</button>
+          </div>
+        </div>
+        <button class="primary" type="submit" id="loginBtn">Sign in</button>
+      </form>
+      <div class="row-between" style="margin-top:14px">
+        <button class="link" type="button" id="toForgot">Forgot password?</button>
+        <button class="link" type="button" id="toSignup">Create account</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- sign up -->
+  <section class="panel hidden" id="paneSignup">
+    <div class="pad">
+      <h2>Create account</h2>
+      <p class="hint">8 characters minimum. Letters, numbers, dots, dashes and underscores for the username.</p>
+      <form id="formSignup" novalidate>
+        <div class="field">
+          <label for="suUser">Username</label>
+          <input type="text" id="suUser" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </div>
+        <div class="field">
+          <label for="suEmail">Email <span style="font-weight:400">(optional, for password resets)</span></label>
+          <input type="email" id="suEmail" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="suPass">Password</label>
+          <div class="pw">
+            <input type="password" id="suPass" autocomplete="new-password" required />
+            <button type="button" data-reveal="suPass">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="suPass2">Confirm password</label>
+          <div class="pw">
+            <input type="password" id="suPass2" autocomplete="new-password" required />
+            <button type="button" data-reveal="suPass2">Show</button>
+          </div>
+        </div>
+        <button class="primary" type="submit" id="signupBtn">Create account</button>
+      </form>
+      <div class="foot">
+        <button class="link" type="button" id="toLoginFromSignup">I already have an account</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- forgot -->
+  <section class="panel hidden" id="paneForgot">
+    <div class="pad">
+      <h2>Reset password</h2>
+      <p class="hint">We'll send a reset link if that account exists.</p>
+      <form id="formForgot" novalidate>
+        <div class="field">
+          <label for="fgUser">Username</label>
+          <input type="text" id="fgUser" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </div>
+        <button class="primary" type="submit" id="forgotBtn">Send reset link</button>
+      </form>
+      <div class="foot">
+        <button class="link" type="button" id="toLoginFromForgot">Back to sign in</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- reset with token -->
+  <section class="panel hidden" id="paneReset">
+    <div class="pad">
+      <h2>Choose a new password</h2>
+      <p class="hint">This link works once and expires 30 minutes after it was requested.</p>
+      <form id="formReset" novalidate>
+        <div class="field">
+          <label for="rsPass">New password</label>
+          <div class="pw">
+            <input type="password" id="rsPass" autocomplete="new-password" required />
+            <button type="button" data-reveal="rsPass">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rsPass2">Confirm new password</label>
+          <div class="pw">
+            <input type="password" id="rsPass2" autocomplete="new-password" required />
+            <button type="button" data-reveal="rsPass2">Show</button>
+          </div>
+        </div>
+        <button class="primary" type="submit" id="resetBtn">Set password</button>
+      </form>
+      <div class="foot">
+        <button class="link" type="button" id="toLoginFromReset">Back to sign in</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ── dashboard ────────────────────────────────────────────────────────── -->
+<div class="wrap hidden" id="viewDash">
+  <header>
+    <div class="logo">M</div>
+    <div>
+      <h1 id="brandDash">Mzazi Bot</h1>
       <p class="sub"><span class="dot" id="healthDot"></span><span id="healthText">connecting…</span></p>
     </div>
     <div class="spacer"></div>
-    <button class="ghost small hidden" id="logoutBtn">Sign out</button>
+    <span class="userchip"><span class="avatar" id="avatar">?</span><span id="whoami"></span></span>
+    <button class="ghost small" id="logoutBtn" style="margin-left:8px">Sign out</button>
   </header>
 
-  <!-- login -->
-  <section id="loginView" class="panel login hidden">
-    <div class="pad">
-      <h2>Sign in</h2>
-      <p class="hint">Enter the dashboard token set in <code class="inline">DASHBOARD_TOKEN</code>.</p>
-      <form id="loginForm">
-        <label for="token">Token</label>
-        <input type="password" id="token" autocomplete="current-password" required />
-        <div class="actions"><button class="primary" type="submit">Continue</button></div>
-      </form>
-    </div>
-  </section>
+  <div class="panel pad">
+    <h2>Link a number</h2>
+    <p class="hint">The bot asks WhatsApp for a pairing code — no QR, nothing to scan.</p>
+    <form class="new" id="newForm">
+      <div>
+        <label for="name">Label (optional)</label>
+        <input type="text" id="name" placeholder="Support line" maxlength="40" />
+      </div>
+      <div>
+        <label for="phone">WhatsApp number with country code</label>
+        <input type="tel" id="phone" placeholder="254712345678" inputmode="numeric" autocomplete="off" required />
+      </div>
+      <button class="primary" type="submit" id="createBtn">Get pairing code</button>
+    </form>
+  </div>
 
-  <!-- dashboard -->
-  <section id="dashView" class="hidden">
-    <div class="panel pad">
-      <h2>Link a number</h2>
-      <p class="hint">The bot asks WhatsApp for a pairing code — no QR, nothing to scan.</p>
-      <form class="new" id="newForm">
-        <div>
-          <label for="name">Label (optional)</label>
-          <input type="text" id="name" placeholder="Support line" maxlength="40" />
-        </div>
-        <div>
-          <label for="phone">WhatsApp number with country code</label>
-          <input type="tel" id="phone" placeholder="254712345678" inputmode="numeric" autocomplete="off" required />
-        </div>
-        <button class="primary" type="submit" id="createBtn">Get pairing code</button>
-      </form>
-    </div>
-
-    <div class="sessions" id="sessions"></div>
-    <div class="panel empty hidden" id="emptyState">
-      No numbers linked yet. Add one above to get a pairing code.
-    </div>
-  </section>
-
-  <footer>Pairing codes expire — request a restart if the code goes stale.</footer>
+  <div class="sessions" id="sessions"></div>
+  <div class="panel empty hidden" id="emptyState">
+    No numbers linked yet. Add one above to get a pairing code.
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (id) => document.getElementById(id)
-let token = localStorage.getItem('mzazi_token') || ''
+let resetToken = new URLSearchParams(location.search).get('reset') || ''
 let pollTimer = null
-let lastSessions = []
 
 function toast(msg) {
-  const el = $('toast')
-  el.textContent = msg
-  el.classList.add('show')
-  clearTimeout(el._t)
-  el._t = setTimeout(() => el.classList.remove('show'), 3200)
+  const el = $('toast'); el.textContent = msg; el.classList.add('show')
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3400)
 }
+
+function msg(text, kind = 'err') {
+  const el = $('authMsg')
+  el.className = `msg ${kind} show`
+  el.textContent = text
+}
+const clearMsg = () => { $('authMsg').className = 'msg' }
 
 async function api(path, options = {}) {
   const headers = Object.assign({}, options.headers)
-  if (token) headers['x-dashboard-token'] = token
   if (options.body) headers['content-type'] = 'application/json'
-  const res = await fetch(path, Object.assign({}, options, { headers }))
+  const res = await fetch(path, Object.assign({}, options, { headers, credentials: 'same-origin' }))
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`)
+    err.status = res.status
+    throw err
+  }
   return data
 }
 
+// ── view switching ──────────────────────────────────────────────────────────
+function showPane(name) {
+  clearMsg()
+  for (const id of ['paneLogin', 'paneSignup', 'paneForgot', 'paneReset']) {
+    $(id).classList.toggle('hidden', id !== `pane${name}`)
+  }
+  const first = { Login: 'loginUser', Signup: 'suUser', Forgot: 'fgUser', Reset: 'rsPass' }[name]
+  setTimeout(() => $(first)?.focus(), 40)
+}
+
+function showAuth(pane) {
+  clearInterval(pollTimer)
+  $('viewDash').classList.add('hidden')
+  $('viewAuth').classList.remove('hidden')
+  showPane(pane || (resetToken ? 'Reset' : 'Login'))
+}
+
+async function showDash(user) {
+  $('viewAuth').classList.add('hidden')
+  $('viewDash').classList.remove('hidden')
+  $('whoami').textContent = user.username
+  $('avatar').textContent = user.username.slice(0, 1).toUpperCase()
+  await refresh()
+  clearInterval(pollTimer)
+  pollTimer = setInterval(() => { if (!document.hidden) refresh() }, 2000)
+}
+
+// ── dashboard rendering ─────────────────────────────────────────────────────
 function pill(status) {
   const label = {
     open: 'connected', pairing: 'awaiting code', connecting: 'connecting',
@@ -229,16 +370,20 @@ function pill(status) {
   return `<span class="pill ${status}">${label}</span>`
 }
 
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
 function render(data) {
   const list = data.sessions || []
-  lastSessions = list
-  $('botName').textContent = data.botName || 'Mzazi Bot'
+  $('brandDash').textContent = data.botName || 'Mzazi Bot'
   $('emptyState').classList.toggle('hidden', list.length > 0)
 
   $('sessions').innerHTML = list.map((s) => {
     const since = s.connectedAt ? new Date(s.connectedAt).toLocaleTimeString() : ''
     return `
-      <div class="panel card" data-id="${s.id}">
+      <div class="panel card">
         <div class="card-top">
           <div>
             <h3>${escapeHtml(s.name)}</h3>
@@ -252,7 +397,7 @@ function render(data) {
           <div class="code-box">
             <div class="code-label">Pairing code for this number</div>
             <div class="code-row">
-              <span class="code" id="code-${s.id}">${escapeHtml(s.pairingCode)}</span>
+              <span class="code">${escapeHtml(s.pairingCode)}</span>
               <button class="small" data-copy="${escapeHtml(s.pairingCode)}">Copy</button>
             </div>
             <ol class="steps">
@@ -263,7 +408,7 @@ function render(data) {
           </div>` : ''}
 
         ${s.status === 'open' ? `<div class="meta">Connected since ${since} · commands: <code class="inline">${escapeHtml(data.prefix || '.')}ping</code></div>` : ''}
-        ${s.error ? `<div class="err">${escapeHtml(s.error)}</div>` : ''}
+        ${s.error ? `<div class="err-line">${escapeHtml(s.error)}</div>` : ''}
 
         <div class="actions">
           <button class="small" data-restart="${s.id}">Restart</button>
@@ -273,96 +418,135 @@ function render(data) {
   }).join('')
 }
 
-function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-}
-
 async function refresh() {
   try {
     const [health, data] = await Promise.all([api('/api/health'), api('/api/sessions')])
     $('healthDot').classList.add('ok')
-    $('healthText').textContent =
-      `${health.connected}/${health.sessions} linked · up ${Math.floor(health.uptime / 60)}m`
+    $('healthText').textContent = `${health.connected}/${health.sessions} linked · up ${Math.floor(health.uptime / 60)}m`
     render(data)
   } catch (err) {
-    if (/Not authorised|401/i.test(err.message)) return showLogin()
+    if (err.status === 401) return showAuth('Login')
     $('healthDot').classList.remove('ok')
     $('healthText').textContent = err.message
   }
 }
 
-function startPolling() {
-  clearInterval(pollTimer)
-  pollTimer = setInterval(() => { if (!document.hidden) refresh() }, 2000)
-}
-
-function showLogin() {
-  clearInterval(pollTimer)
-  $('loginView').classList.remove('hidden')
-  $('dashView').classList.add('hidden')
-  $('logoutBtn').classList.add('hidden')
-}
-
-async function showDash() {
-  $('loginView').classList.add('hidden')
-  $('dashView').classList.remove('hidden')
-  $('logoutBtn').classList.remove('hidden')
-  await refresh()
-  startPolling()
-}
-
 // ── events ──────────────────────────────────────────────────────────────────
-$('loginForm').addEventListener('submit', async (e) => {
+document.addEventListener('click', (e) => {
+  const reveal = e.target.closest('[data-reveal]')
+  if (reveal) {
+    const input = $(reveal.dataset.reveal)
+    const showing = input.type === 'text'
+    input.type = showing ? 'password' : 'text'
+    reveal.textContent = showing ? 'Show' : 'Hide'
+  }
+})
+
+$('toSignup').onclick = () => showPane('Signup')
+$('toLoginFromSignup').onclick = () => showPane('Login')
+$('toForgot').onclick = () => showPane('Forgot')
+$('toLoginFromForgot').onclick = () => showPane('Login')
+$('toLoginFromReset').onclick = () => { resetToken = ''; history.replaceState({}, '', '/'); showPane('Login') }
+
+$('formLogin').onsubmit = async (e) => {
   e.preventDefault()
+  clearMsg()
+  const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'Signing in…'
   try {
-    const value = $('token').value.trim()
-    await api('/api/login', { method: 'POST', body: JSON.stringify({ token: value }) })
-    token = value
-    localStorage.setItem('mzazi_token', token)
-    await showDash()
-  } catch (err) { toast(err.message) }
-})
+    const { user } = await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: $('loginUser').value.trim(), password: $('loginPass').value }),
+    })
+    $('loginPass').value = ''
+    await showDash(user)
+  } catch (err) { msg(err.message) }
+  finally { btn.disabled = false; btn.textContent = 'Sign in' }
+}
 
-$('logoutBtn').addEventListener('click', async () => {
-  await api('/api/logout', { method: 'POST' }).catch(() => {})
-  token = ''
-  localStorage.removeItem('mzazi_token')
-  showLogin()
-})
-
-$('newForm').addEventListener('submit', async (e) => {
+$('formSignup').onsubmit = async (e) => {
   e.preventDefault()
-  const btn = $('createBtn')
-  btn.disabled = true
-  btn.textContent = 'Requesting…'
+  clearMsg()
+  const password = $('suPass').value
+  if (password !== $('suPass2').value) return msg('The two passwords do not match.')
+  const btn = $('signupBtn'); btn.disabled = true; btn.textContent = 'Creating…'
+  try {
+    const { user } = await api('/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: $('suUser').value.trim(),
+        password,
+        email: $('suEmail').value.trim(),
+      }),
+    })
+    $('suPass').value = $('suPass2').value = ''
+    toast('Account created')
+    await showDash(user)
+  } catch (err) { msg(err.message) }
+  finally { btn.disabled = false; btn.textContent = 'Create account' }
+}
+
+$('formForgot').onsubmit = async (e) => {
+  e.preventDefault()
+  clearMsg()
+  const btn = $('forgotBtn'); btn.disabled = true; btn.textContent = 'Sending…'
+  try {
+    const { delivery } = await api('/api/auth/forgot', {
+      method: 'POST', body: JSON.stringify({ username: $('fgUser').value.trim() }),
+    })
+    if (delivery === 'email') {
+      msg('If that account exists, a reset link is on its way. Check the inbox, including spam.', 'ok')
+    } else if (delivery === 'manual') {
+      msg('Email delivery is not configured on this server. The reset link was written to the server log — or the owner can fetch it with ADMIN_TOKEN.', 'info')
+    } else {
+      msg('If that account exists, a reset link has been created.', 'ok')
+    }
+  } catch (err) { msg(err.message) }
+  finally { btn.disabled = false; btn.textContent = 'Send reset link' }
+}
+
+$('formReset').onsubmit = async (e) => {
+  e.preventDefault()
+  clearMsg()
+  const password = $('rsPass').value
+  if (password !== $('rsPass2').value) return msg('The two passwords do not match.')
+  const btn = $('resetBtn'); btn.disabled = true; btn.textContent = 'Saving…'
+  try {
+    await api('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token: resetToken, password }) })
+    resetToken = ''
+    history.replaceState({}, '', '/')
+    msg('Password updated. Sign in with the new password.', 'ok')
+    showPane('Login')
+  } catch (err) { msg(err.message) }
+  finally { btn.disabled = false; btn.textContent = 'Set password' }
+}
+
+$('logoutBtn').onclick = async () => {
+  await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
+  showAuth('Login')
+}
+
+$('newForm').onsubmit = async (e) => {
+  e.preventDefault()
+  const btn = $('createBtn'); btn.disabled = true; btn.textContent = 'Requesting…'
   try {
     await api('/api/sessions', {
       method: 'POST',
       body: JSON.stringify({ name: $('name').value, phoneNumber: $('phone').value }),
     })
-    $('name').value = ''
-    $('phone').value = ''
+    $('name').value = ''; $('phone').value = ''
     toast('Session created — requesting the pairing code…')
     await refresh()
-  } catch (err) {
-    toast(err.message)
-  } finally {
-    btn.disabled = false
-    btn.textContent = 'Get pairing code'
-  }
-})
+  } catch (err) { toast(err.message) }
+  finally { btn.disabled = false; btn.textContent = 'Get pairing code' }
+}
 
 $('sessions').addEventListener('click', async (e) => {
   const copy = e.target.closest('[data-copy]')
   if (copy) {
-    try {
-      await navigator.clipboard.writeText(copy.dataset.copy)
-      toast('Code copied')
-    } catch { toast('Copy failed — select the code manually') }
+    try { await navigator.clipboard.writeText(copy.dataset.copy); toast('Code copied') }
+    catch { toast('Copy failed — select the code manually') }
     return
   }
-
   const restart = e.target.closest('[data-restart]')
   if (restart) {
     restart.disabled = true
@@ -374,27 +558,22 @@ $('sessions').addEventListener('click', async (e) => {
     restart.disabled = false
     return
   }
-
   const del = e.target.closest('[data-delete]')
   if (del) {
     if (!confirm('Unlink this device and delete its saved session?')) return
-    try {
-      await api(`/api/sessions/${del.dataset.delete}`, { method: 'DELETE' })
-      toast('Session removed')
-      await refresh()
-    } catch (err) { toast(err.message) }
+    try { await api(`/api/sessions/${del.dataset.delete}`, { method: 'DELETE' }); toast('Session removed'); await refresh() }
+    catch (err) { toast(err.message) }
   }
 })
 
-// ── boot ────────────────────────────────────────────────────────────────────
 ;(async function boot() {
   try {
-    const { authenticated, requiresToken } = await api('/api/session')
-    if (authenticated) return showDash()
-    if (!requiresToken) return showDash()
-    showLogin()
+    const { user, allowSignup } = await api('/api/auth/me')
+    if (user) return showDash(user)
+    $('toSignup').classList.toggle('hidden', !allowSignup)
+    showAuth(resetToken ? 'Reset' : 'Login')
   } catch (err) {
-    $('healthText').textContent = err.message
+    showAuth(resetToken ? 'Reset' : 'Login')
   }
 })()
 </script>

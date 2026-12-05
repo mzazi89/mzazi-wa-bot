@@ -21,7 +21,7 @@ services:
         value: Mzazi Bot
       - key: PREFIX
         value: "."
-      - key: DASHBOARD_TOKEN
+      - key: ADMIN_TOKEN
         generateValue: true
       - key: MZAZI_BANNER
         value: "0"

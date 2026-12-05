@@ -40,7 +40,9 @@ Edit `.env`:
 | `MZAZI_BANNER` | `0` | `1` re-enables the fork's rainbow startup banner |
 | `PORT` | `3000` | Port the web dashboard listens on |
 | `DATA_DIR` | `data` | Where sessions are stored in web mode (mount a disk here on Render) |
-| `DASHBOARD_TOKEN` | empty | Password for the pairing page. **Required in production** — without it anyone who finds the URL can link a number |
+| `ALLOW_SIGNUP` | `true` | `false` closes registration after the first account exists |
+| `ADMIN_TOKEN` | empty | Optional. Lets the owner fetch a password-reset link when SMTP is not configured |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty | Optional SMTP so "forgot password" can email the reset link |
 
 ## Run
 
@@ -68,8 +70,8 @@ there is no QR to scan. If a code expires before you type it, restart to get a f
 ## Web dashboard — pairing page and multiple numbers
 
 ```bash
-DATA_DIR=./data DASHBOARD_TOKEN=pick-something npm start
-# open http://localhost:3000
+DATA_DIR=./data npm start
+# open http://localhost:3000, create an account, then add a number
 ```
 
 Enter a label and the number with its country code, press **Get pairing code**, and the
@@ -98,8 +100,41 @@ Sessions reload on boot, so a redeploy or restart does not force anyone to pair 
 | `POST` | `/api/sessions/:id/restart` | Rebuild that socket, request a fresh code |
 | `DELETE` | `/api/sessions/:id` | Unlink the device and delete the stored credentials |
 
-Auth is `DASHBOARD_TOKEN` as an `x-dashboard-token` header, a `?token=` query or the
-login form's cookie.
+### Accounts
+
+Sign up with a username and password; the first account is always allowed, later ones
+depend on `ALLOW_SIGNUP`. Passwords are hashed with scrypt (128-hex digest, 16-byte random
+salt per user) — nothing is stored in plain text. Sign-in sets an HttpOnly, SameSite=Lax
+cookie bound to a random 32-byte token whose hash is kept server-side, so signing out or
+resetting a password really revokes it.
+
+Every session belongs to the account that created it: `/api/sessions` only ever returns
+your own numbers, and another account asking for your session id gets a 404.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/auth/signup` | `{ username, password, email? }` |
+| `POST` | `/api/auth/login` | `{ username, password }` → cookie |
+| `POST` | `/api/auth/logout` | revokes the cookie |
+| `GET` | `/api/auth/me` | current account, whether signup is open |
+| `POST` | `/api/auth/forgot` | `{ username }` → reset link (email or manual) |
+| `POST` | `/api/auth/reset` | `{ token, password }` → new password, all sessions revoked |
+| `GET` | `/api/admin/reset-link?username=` | only with `x-admin-token`; the manual fallback |
+
+**Forgot password.** `/api/auth/forgot` always returns the same shape and never reveals
+whether a username exists. With `SMTP_HOST` set it emails a link; without SMTP the link
+goes to the server log and can be read with `ADMIN_TOKEN`:
+
+```bash
+curl -H "x-admin-token: $ADMIN_TOKEN" \
+  "https://your-site/api/admin/reset-link?username=yourname"
+```
+
+Reset links are single-use and expire after 30 minutes. Sign-in, signup and reset are rate
+limited per IP (8 attempts / 10 minutes for login, 5 for signup and reset requests).
+
+Accounts are stored in `DATA_DIR/users.json` — on Render that means the disk. Without one,
+a redeploy takes the account with it.
 
 **One process per session.** Each session writes a `session.lock` with its pid. A second
 process that tries to open the same session refuses to start with
@@ -119,12 +154,12 @@ What the blueprint sets, and why:
 | `plan` | `starter` | **Free cannot work.** Free web services sleep after 15 min without HTTP traffic (the socket dies with them) and cannot mount a disk, so every linked number is lost on restart |
 | `disk` | 1 GB at `/var/data` | Keeps `sessions/<id>/auth` alive across deploys |
 | `DATA_DIR` | `/var/data` | Points the app at that disk |
-| `DASHBOARD_TOKEN` | generated | Protects the pairing page; copy it from the dashboard |
+| `ADMIN_TOKEN` | generated | Reads password-reset links when SMTP is not configured |
 | `healthCheckPath` | `/api/health` | Render's liveness check |
 | `numInstances` | 1 | Two instances on one session is the reconnect loop described above |
 
-After the first deploy, open `https://<service>.onrender.com`, sign in with the generated
-token, and pair numbers from the page. Nothing else to configure.
+After the first deploy, open `https://<service>.onrender.com`, create an account, and pair
+numbers from the page. Nothing else to configure.
 
 ## Commands
 
@@ -200,7 +235,8 @@ index.js            CLI entry point, one session
 src/env.js          sets the fork's env switches before the library loads
 src/session.js      one WhatsApp account: socket, pairing, lock, watchdog
 src/manager.js      loads, persists and watches every session
-src/server.js       HTTP API + serves the pairing page
+src/server.js       HTTP API + serves the dashboard
+src/auth.js         accounts, scrypt hashing, sessions, password reset, rate limits
 src/web/index.html  the pairing page (no build step, no CDN)
 src/bot.js          socket, pairing-code login, reconnect, dispatch
 src/handler.js      message filter, command parsing, reply + error handling

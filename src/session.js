@@ -18,10 +18,11 @@ const baileysLogger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'error' })
  * Everything is per-instance so many sessions can live in the same process.
  */
 export class Session {
-  constructor({ id, name, phoneNumber, dataDir }) {
+  constructor({ id, name, phoneNumber, dataDir, owner = null }) {
     this.id = id
     this.name = name || id
     this.phoneNumber = phoneNumber || ''
+    this.owner = owner
     this.dir = path.join(dataDir, 'sessions', id)
 
     this.status = 'idle' // idle | connecting | pairing | open | reconnecting | logged_out | error
@@ -81,6 +82,7 @@ export class Session {
     return {
       id: this.id,
       name: this.name,
+      owner: this.owner,
       phoneNumber: this.phoneNumber,
       status: this.status,
       pairingCode: this.pairingCode,

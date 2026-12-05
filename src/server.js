@@ -5,33 +5,53 @@ import { config } from './config.js'
 import { log } from './logger.js'
 import { SessionManager } from './manager.js'
 import { recentInbound } from './inboundLog.js'
+import {
+  loadAuth, signup, login, logout, userFromToken, requestReset,
+  resetPassword, pendingReset, userCount, authInternals,
+} from './auth.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const COOKIE = 'mzazi_token'
+const COOKIE = 'mzazi_session'
 
-const readToken = (req) =>
-  req.get('x-dashboard-token') ||
-  req.query.token ||
-  (req.headers.cookie || '')
-    .split(';')
-    .map((c) => c.trim().split('='))
-    .find(([k]) => k === COOKIE)?.[1] ||
-  ''
+const cookies = (req) =>
+  Object.fromEntries(
+    String(req.headers.cookie || '')
+      .split(';')
+      .filter(Boolean)
+      .map((c) => {
+        const i = c.indexOf('=')
+        return [c.slice(0, i).trim(), decodeURIComponent(c.slice(i + 1))]
+      })
+  )
+
+const originOf = (req) =>
+  process.env.PUBLIC_URL || `${req.protocol}://${req.get('host') || 'localhost'}`
 
 export async function createApp() {
   const manager = new SessionManager({ dataDir: config.dataDir })
   await manager.load()
+  await loadAuth()
 
   const app = express()
   app.set('trust proxy', 1)
   app.use(express.json({ limit: '32kb' }))
 
-  const authorised = (req) => !config.dashboardToken || readToken(req) === config.dashboardToken
+  const userOf = (req) => userFromToken(cookies(req)[COOKIE] || req.get('x-session-token'))
 
   const guard = (req, res, next) => {
-    if (authorised(req)) return next()
-    res.status(401).json({ error: 'Not authorised. Sign in with the dashboard token.' })
+    const user = userOf(req)
+    if (!user) return res.status(401).json({ error: 'Sign in to continue.' })
+    req.user = user
+    next()
   }
+
+  const setCookie = (req, res, token) =>
+    res.cookie(COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: req.secure,
+      maxAge: 30 * 24 * 60 * 60 * 1000,
+    })
 
   // ── public ────────────────────────────────────────────────────────────────
   app.get('/api/health', (req, res) => {
@@ -43,37 +63,82 @@ export async function createApp() {
     })
   })
 
-  app.get('/api/session', (req, res) => {
-    res.json({ authenticated: authorised(req), requiresToken: Boolean(config.dashboardToken) })
+  app.get('/api/auth/me', (req, res) => {
+    res.json({ user: userOf(req), allowSignup: config.allowSignup || userCount() === 0 })
   })
 
-  app.post('/api/login', (req, res) => {
-    if (config.dashboardToken && req.body?.token !== config.dashboardToken) {
-      return res.status(401).json({ error: 'Wrong token.' })
+  // ── auth ──────────────────────────────────────────────────────────────────
+  app.post('/api/auth/signup', async (req, res) => {
+    try {
+      if (!config.allowSignup && userCount() > 0) {
+        return res.status(403).json({ error: 'Registration is closed on this server.' })
+      }
+      const user = await signup(req.body || {}, req.ip)
+      const { token } = await login({ username: user.username, password: req.body.password }, req.ip)
+      setCookie(req, res, token)
+      res.status(201).json({ user })
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message })
     }
-    res.cookie(COOKIE, config.dashboardToken, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: req.secure,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    })
-    res.json({ ok: true })
   })
 
-  app.post('/api/logout', (req, res) => {
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const { token, user } = await login(req.body || {}, req.ip)
+      setCookie(req, res, token)
+      res.json({ user })
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message })
+    }
+  })
+
+  app.post('/api/auth/logout', async (req, res) => {
+    await logout(cookies(req)[COOKIE])
     res.clearCookie(COOKIE)
     res.json({ ok: true })
   })
 
-  // ── sessions ──────────────────────────────────────────────────────────────
+  app.post('/api/auth/forgot', async (req, res) => {
+    try {
+      await requestReset(req.body || {}, originOf(req), req.ip)
+      // Identical answer for every input, and independent of whether the account
+      // exists, so this endpoint cannot be used to enumerate usernames.
+      res.json({ ok: true, delivery: process.env.SMTP_HOST ? 'email' : 'manual' })
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message })
+    }
+  })
+
+  app.post('/api/auth/reset', async (req, res) => {
+    try {
+      const user = await resetPassword(req.body || {}, req.ip)
+      res.json({ ok: true, user })
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message })
+    }
+  })
+
+  /**
+   * When SMTP is not configured the reset link cannot be emailed. The owner can
+   * read it here by presenting ADMIN_TOKEN. Disabled unless that env is set.
+   */
+  app.get('/api/admin/reset-link', (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+    const link = pendingReset(req.query.username)
+    if (!link) return res.status(404).json({ error: 'No pending reset for that username.' })
+    res.json({ link })
+  })
+
+  // ── sessions (scoped to the signed-in account) ────────────────────────────
   app.get('/api/sessions', guard, (req, res) => {
-    res.json({ sessions: manager.list(), prefix: config.prefix, botName: config.botName })
+    res.json({ sessions: manager.list(req.user.id), prefix: config.prefix, botName: config.botName })
   })
 
   app.post('/api/sessions', guard, async (req, res) => {
     try {
       const { name, phoneNumber } = req.body || {}
-      const session = await manager.create({ name, phoneNumber })
+      const session = await manager.create({ name, phoneNumber, owner: req.user.id })
       res.status(201).json({ session: session.toJSON() })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
@@ -81,14 +146,14 @@ export async function createApp() {
   })
 
   app.get('/api/sessions/:id', guard, (req, res) => {
-    const session = manager.get(req.params.id)
+    const session = manager.get(req.params.id, req.user.id)
     if (!session) return res.status(404).json({ error: 'Session not found.' })
     res.json({ session: session.toJSON() })
   })
 
   app.post('/api/sessions/:id/restart', guard, async (req, res) => {
     try {
-      const session = await manager.restart(req.params.id)
+      const session = await manager.restart(req.params.id, req.user.id)
       res.json({ session: session.toJSON() })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
@@ -97,7 +162,7 @@ export async function createApp() {
 
   app.delete('/api/sessions/:id', guard, async (req, res) => {
     try {
-      await manager.remove(req.params.id)
+      await manager.remove(req.params.id, req.user.id)
       res.json({ ok: true })
     } catch (err) {
       res.status(err.status || 500).json({ error: err.message })
@@ -105,10 +170,12 @@ export async function createApp() {
   })
 
   app.get('/api/diagnostics', guard, (req, res) => {
+    const mine = new Set(manager.list(req.user.id).map((s) => s.id))
     res.json({
-      sessions: manager.list(),
-      inbound: recentInbound(),
+      sessions: manager.list(req.user.id),
+      inbound: recentInbound().filter((e) => mine.has(e.session)),
       prefix: config.prefix,
+      limits: authInternals,
     })
   })
 
@@ -126,18 +193,11 @@ export async function createApp() {
 export async function startServer() {
   const { app, manager } = await createApp()
 
-  if (!config.dashboardToken) {
-    log('WARNING: DASHBOARD_TOKEN is empty — anyone who can reach this URL can pair a number.')
-  }
-
   app.listen(config.port, () => {
     log(`${config.botName} web dashboard on http://localhost:${config.port}`)
     log(`data directory: ${config.dataDir} (${manager.sessions.size} session(s))`)
   })
 
-  // Render's free plan sleeps a service after 15 minutes without inbound HTTP,
-  // which kills the WhatsApp socket. Point SELF_URL at the public URL to keep it
-  // awake; the request travels through Render's router, so it counts as traffic.
   if (process.env.SELF_URL) {
     const url = `${process.env.SELF_URL.replace(/\/$/, '')}/api/health`
     const everyMs = Math.max(1, Number(process.env.SELF_PING_MINUTES || 3)) * 60_000
