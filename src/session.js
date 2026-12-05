@@ -186,9 +186,27 @@ export class Session {
     })
 
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return
+      // 'notify' is a live message; 'append' is a delayed/offline delivery, which
+      // is what a phone-sent message looks like when the socket was busy or the
+      // chat was already open on the primary device. Accept both, but only replay
+      // recent 'append' entries so history is never answered twice.
+      const now = Date.now()
+      const fresh = messages.filter((m) => {
+        if (type === 'notify') return true
+        const ts = Number(m.messageTimestamp || 0) * 1000
+        return !ts || now - ts < 10 * 60_000
+      })
+
+      void recordEvent({
+        type: 'upsert',
+        message: `${type}: ${messages.length} message(s), ${fresh.length} accepted`,
+        sessionId: this.id,
+      }).catch(() => {})
+
+      if (!fresh.length) return
+
       await Promise.allSettled(
-        messages.map((msg) =>
+        fresh.map((msg) =>
           this.handler.handleMessage(msg).catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
         )
       )

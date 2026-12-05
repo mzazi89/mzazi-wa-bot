@@ -386,7 +386,7 @@ export async function settings(ctx) {
 
 // ── 8. system logs ──────────────────────────────────────────────────────────
 export async function logs(ctx) {
-  const types = ['all', 'connection', 'pairing', 'bot', 'settings', 'billing', 'security', 'admin']
+  const types = ['all', 'upsert', 'message', 'connection', 'pairing', 'bot', 'settings', 'billing', 'security', 'admin']
   const filter = new URLSearchParams((location.hash.split('?')[1] || '')).get('type') || 'all'
   const { logs: entries } = await ctx.api(`/api/admin/logs?type=${encodeURIComponent(filter)}`)
 

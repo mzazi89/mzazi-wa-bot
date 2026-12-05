@@ -208,6 +208,30 @@ export async function createApp() {
     res.json({ inbound: recentInbound(), events: await listEvents({ type: 'message', limit: 30 }) })
   })
 
+  /**
+   * Owner diagnostic: sends a message through the live socket to the bot's own
+   * number. A failure here means the device was unlinked, not that a command is
+   * broken — which is otherwise invisible from outside.
+   */
+  app.post('/api/admin/selftest', async (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+
+    const bot = manager.list()[0]
+    if (!bot) return res.status(400).json({ error: 'No bot is paired on this service.' })
+    const session = manager.get(bot.id)
+
+    try {
+      const to = `${bot.phoneNumber}@s.whatsapp.net`
+      const sent = await session.sock.sendMessage(to, {
+        text: 'Self-test ✅ the bot can send. Reply with .ping',
+      })
+      res.json({ ok: true, to, messageId: sent?.key?.id || null, status: session.status })
+    } catch (err) {
+      res.status(502).json({ ok: false, status: session.status, error: err?.message || String(err) })
+    }
+  })
+
   // ── feature pages (account, bots, plans, admin, announcements) ────────────
   mountRoutes(app, { manager, guard })
 
