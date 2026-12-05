@@ -1,4 +1,4 @@
-import { isJidGroup, jidNormalizedUser } from 'mzazibaileys'
+import { isJidGroup } from 'mzazibaileys'
 import { config } from './config.js'
 import { log } from './logger.js'
 import { displayName, extractText, humanUptime, parseCommand } from './utils.js'
@@ -22,20 +22,6 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
     if (!id) return
     sentIds.add(id)
     if (sentIds.size > 100) sentIds.delete(sentIds.values().next().value)
-  }
-
-  const ownIds = () => [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(jidNormalizedUser)
-
-  /**
-   * True when the chat is this account's own "Message yourself" chat.
-   * WhatsApp now addresses some chats with a LID (…@lid) instead of the phone
-   * number, so a plain id comparison misses the self chat entirely.
-   */
-  const isSelfChat = (jid) => {
-    const own = ownIds()
-    if (own.includes(jidNormalizedUser(jid))) return true
-    if (jid.endsWith('@lid') && sock?.user?.lid) return true
-    return false
   }
 
   async function handleMessage(msg) {
@@ -65,13 +51,11 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
         userId: null,
       }).catch(() => {})
 
-    // Normally ignore our own messages. Exception: the "Message yourself" chat,
-    // which is how most people test a bot that runs on their own number.
-    if (msg.key.fromMe && !isSelfChat(jid)) {
-      recordInbound({ ...base, action: 'ignored: own message in another chat', ownIds: ownIds() })
-      trace(`ignored: own message (own ids: ${ownIds().join(', ') || 'none'})`)
-      return
-    }
+    // Messages you send from your own account carry fromMe = true — including a
+    // command typed in a group or a DM. Dropping those was the reason nothing
+    // ever answered: the person testing is the account itself. Replies cannot
+    // loop, because everything this bot sends is remembered by id and none of
+    // them start with the command prefix.
     if (sentIds.has(msg.key.id)) {
       recordInbound({ ...base, action: 'ignored: message we sent' })
       return
