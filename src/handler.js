@@ -96,9 +96,22 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
 
     const sender = msg.key.participant || jid
     const t0 = Date.now()
+
+    /**
+     * Reply to the phone-number form of the chat when WhatsApp gives us one.
+     * A LID chat (…@lid) has to be resolved to an address before anything can be
+     * sent, and over a slow link that resolution took minutes. `remoteJidAlt`
+     * is the same conversation under its PN, already known to the session.
+     */
+    const replyTarget = msg.key.remoteJidAlt || jid
+
     const reply = async (body) => {
-      const sent = await sock.sendMessage(jid, { text: body }, { quoted: msg })
+      const started = Date.now()
+      const sent = await sock.sendMessage(replyTarget, { text: body }, { quoted: msg })
       rememberSent(sent?.key?.id)
+      if (Date.now() - started > 2000) {
+        log(`slow send to ${replyTarget}: ${Date.now() - started} ms`)
+      }
       return sent
     }
 

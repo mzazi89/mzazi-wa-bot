@@ -240,9 +240,9 @@ export class Session {
       generateHighQualityLinkPreview: false,
       keepAliveIntervalMs: 15_000,
       connectTimeoutMs: 20_000,
-      defaultQueryTimeoutMs: 20_000,
+      defaultQueryTimeoutMs: 45_000,
       retryRequestDelayMs: 250,
-      maxMsgRetryCount: 3,
+      maxMsgRetryCount: 1,
     })
 
     const settings = await getSettings(this.id)
