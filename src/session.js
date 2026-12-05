@@ -226,7 +226,11 @@ export class Session {
       },
       logger: baileysLogger,
       browser: Browsers.ubuntu('Chrome'),
-      markOnlineOnConnect: false,
+      // The reference deployment (mzazi-xmd) runs with this set to true, and it
+      // is the difference that matters: a device that never announces itself
+      // available is not pushed new messages — it only receives replays when a
+      // connection opens, which is exactly what our console kept showing.
+      markOnlineOnConnect: true,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
       keepAliveIntervalMs: 15_000,
