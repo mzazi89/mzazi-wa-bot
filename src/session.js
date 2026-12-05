@@ -10,6 +10,7 @@ import { createHandler } from './handler.js'
 import { getWaVersion } from './version.js'
 import { getSettings } from './settings.js'
 import { usePostgresAuthState } from './dbAuthState.js'
+import { query } from './db.js'
 import { recordEvent } from './eventLog.js'
 import { log } from './logger.js'
 
@@ -41,6 +42,26 @@ export class Session {
     this.groupCache = new Map()
     // Ids already handled, so a replayed delivery cannot be answered twice.
     this.seen = new Set()
+    /**
+     * Messages that are synced to this device (everything you send from the
+     * paired phone) arrive as 'append', possibly minutes later. Remember how far
+     * we have read in the database so a reconnect never answers a command twice
+     * and never silently skips one.
+     */
+    this.watermark = 0
+  }
+
+  async #loadWatermark() {
+    const { rows } = await query('select last_seen_at from bots where id = $1', [this.id])
+    const stored = rows[0]?.last_seen_at ? Number(rows[0].last_seen_at) : 0
+    // First run: do not answer the whole chat history.
+    this.watermark = stored || Date.now()
+  }
+
+  async #advanceWatermark(ts) {
+    if (!ts || ts <= this.watermark) return
+    this.watermark = ts
+    await query('update bots set last_seen_at = $1 where id = $2', [ts, this.id]).catch(() => {})
   }
 
   #seen(id) {
@@ -133,7 +154,9 @@ export class Session {
       },
       logger: baileysLogger,
       browser: Browsers.ubuntu('Chrome'),
-      markOnlineOnConnect: false,
+      // Announce the device as available: with `false` the server queues
+      // messages for the next reconnect instead of pushing them live.
+      markOnlineOnConnect: true,
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
       keepAliveIntervalMs: 15_000,
@@ -144,6 +167,7 @@ export class Session {
     })
 
     const settings = await getSettings(this.id)
+    await this.#loadWatermark()
 
     this.sock = socket
     this.handler = createHandler({ sock: socket, startedAt: Date.now(), label: this.id, options: settings })
@@ -195,19 +219,46 @@ export class Session {
       }
     })
 
+    const ingest = async (batch, kind) => {
+      const fresh = batch.filter((m) => {
+        if (this.#seen(m.key?.id)) return false
+        if (kind === 'notify') return true
+        return Number(m.messageTimestamp || 0) * 1000 > this.watermark
+      })
+      if (!fresh.length) return
+      await Promise.allSettled(
+        fresh.map((msg) =>
+          this.handler
+            .handleMessage(msg)
+            .catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
+            .finally(() => this.#advanceWatermark(Number(msg.messageTimestamp || 0) * 1000))
+        )
+      )
+    }
+
+    // Some syncs deliver straight into the history stream rather than upsert.
+    socket.ev.on('messaging-history.set', async ({ messages }) => {
+      if (!messages?.length) return
+      void recordEvent({
+        type: 'upsert',
+        message: `history: ${messages.length} message(s) received from sync`,
+        sessionId: this.id,
+      }).catch(() => {})
+      await ingest(messages, 'append')
+    })
+
     socket.ev.on('messages.upsert', async ({ messages, type }) => {
       // 'notify' is a live message; 'append' is a delayed/offline delivery, which
       // is what a phone-sent message looks like when the socket was busy or the
       // chat was already open on the primary device. Accept both, but only replay
       // recent 'append' entries so history is never answered twice.
-      const now = Date.now()
       const fresh = messages.filter((m) => {
         if (this.#seen(m.key?.id)) return false
         if (type === 'notify') return true
-        // A message sent from the paired phone reaches linked devices as an
-        // 'append' delivery, not a live 'notify'. Accept it while it is recent.
         const ts = Number(m.messageTimestamp || 0) * 1000
-        return !ts || now - ts < 30 * 60_000
+        // 'append' is the sync path for messages sent from the paired phone.
+        // Anything newer than what we already handled is new work.
+        return ts > this.watermark
       })
 
       void recordEvent({
@@ -216,13 +267,7 @@ export class Session {
         sessionId: this.id,
       }).catch(() => {})
 
-      if (!fresh.length) return
-
-      await Promise.allSettled(
-        fresh.map((msg) =>
-          this.handler.handleMessage(msg).catch((err) => log(`[${this.id}] handler error:`, err?.message || err))
-        )
-      )
+      await ingest(fresh, type)
     })
   }
 
