@@ -206,6 +206,19 @@ export class Session {
     const settings = await getSettings(this.id)
     await this.#loadWatermark()
 
+    // Anything the bot sends is a valid anchor for on-demand history, so the
+    // sync cursor exists even before the first inbound message.
+    const sendOriginal = socket.sendMessage.bind(socket)
+    socket.sendMessage = async (...args) => {
+      const result = await sendOriginal(...args)
+      const key = result?.key
+      if (key?.id) {
+        this.lastKey = { remoteJid: key.remoteJid, fromMe: true, id: key.id }
+        this.lastTs = Date.now()
+      }
+      return result
+    }
+
     this.sock = socket
     this.handler = createHandler({ sock: socket, startedAt: Date.now(), label: this.id, options: settings })
 
@@ -233,7 +246,7 @@ export class Session {
         this.connectedAt = Date.now()
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
-        this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 20))
+        this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 15))
         void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 
