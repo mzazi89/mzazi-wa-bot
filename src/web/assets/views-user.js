@@ -34,6 +34,8 @@ function botCard(s, prefix) {
     ${s.status === 'open' ? `<div class="meta">Connected since ${since} · commands: <code class="inline">${esc(prefix)}ping</code></div>` : ''}
     ${s.error ? `<div class="err-line">${esc(s.error)}</div>` : ''}
 
+    ${s.lastSeenAt ? `<div class="meta">Last message read: ${relTime(s.lastSeenAt)}</div>` : ''}
+
     <div class="actions">
       <a class="nav-item" style="display:inline-flex" href="#/bots/${encodeURIComponent(s.id)}">Open</a>
       <button class="small" data-restart="${esc(s.id)}">Restart</button>
@@ -266,6 +268,7 @@ export async function botDetail(ctx) {
             <dt>Typing indicator</dt><dd>${bot.settings?.sendPresence ? 'on' : 'off'}</dd>
             <dt>Group commands</dt><dd>${bot.settings?.respondToGroups ? 'enabled' : 'disabled'}</dd>
             <dt>Greeting</dt><dd>${bot.settings?.greeting ? esc(bot.settings.greeting) : '—'}</dd>
+            <dt>Last message read</dt><dd>${bot.lastSeenAt ? relTime(bot.lastSeenAt) : 'never'}</dd>
           </dl>
           <div class="actions">
             <a class="nav-item" style="display:inline-flex" href="#/bots/${encodeURIComponent(id)}/settings">Edit settings</a>

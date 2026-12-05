@@ -181,6 +181,9 @@ export class Session {
       connected: this.status === 'open',
       connectedAt: this.connectedAt,
       lastStanzaAt: this.lastStanzaAt,
+      // Newest message this bot has actually read. It only moves when WhatsApp
+      // delivers something, which makes a silent account obvious at a glance.
+      lastSeenAt: this.watermark || null,
       silentFor: this.status === 'open' ? Date.now() - this.lastStanzaAt : null,
       createdAt: this.createdAt,
       error: this.error,
