@@ -223,9 +223,8 @@ export async function createApp() {
 
     try {
       const to = `${bot.phoneNumber}@s.whatsapp.net`
-      const sent = await session.sock.sendMessage(to, {
-        text: 'Self-test ✅ the bot can send. Reply with .ping',
-      })
+      const text = typeof req.body?.text === 'string' && req.body.text ? req.body.text.slice(0, 120) : '.ping'
+      const sent = await session.sock.sendMessage(to, { text })
       res.json({ ok: true, to, messageId: sent?.key?.id || null, status: session.status })
     } catch (err) {
       res.status(502).json({ ok: false, status: session.status, error: err?.message || String(err) })

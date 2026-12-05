@@ -39,6 +39,16 @@ export class Session {
     this.attempts = 0
     this.stopped = false
     this.groupCache = new Map()
+    // Ids already handled, so a replayed delivery cannot be answered twice.
+    this.seen = new Set()
+  }
+
+  #seen(id) {
+    if (!id) return false
+    if (this.seen.has(id)) return true
+    this.seen.add(id)
+    if (this.seen.size > 500) this.seen.delete(this.seen.values().next().value)
+    return false
   }
 
   get authDir() {
@@ -192,9 +202,12 @@ export class Session {
       // recent 'append' entries so history is never answered twice.
       const now = Date.now()
       const fresh = messages.filter((m) => {
+        if (this.#seen(m.key?.id)) return false
         if (type === 'notify') return true
+        // A message sent from the paired phone reaches linked devices as an
+        // 'append' delivery, not a live 'notify'. Accept it while it is recent.
         const ts = Number(m.messageTimestamp || 0) * 1000
-        return !ts || now - ts < 10 * 60_000
+        return !ts || now - ts < 30 * 60_000
       })
 
       void recordEvent({
