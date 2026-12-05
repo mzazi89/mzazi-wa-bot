@@ -55,6 +55,8 @@ export class Session {
     this.flushTimer = null
     this.refreshTimer = null
     this.lastActivity = Date.now()
+    /** Timestamp of the last raw stanza from WhatsApp (keepalive pings included). */
+    this.lastStanzaAt = Date.now()
   }
 
   /**
@@ -178,6 +180,8 @@ export class Session {
       pairingCode: this.pairingCode,
       connected: this.status === 'open',
       connectedAt: this.connectedAt,
+      lastStanzaAt: this.lastStanzaAt,
+      silentFor: this.status === 'open' ? Date.now() - this.lastStanzaAt : null,
       createdAt: this.createdAt,
       error: this.error,
     }
@@ -238,6 +242,12 @@ export class Session {
     }
 
     this.sock = socket
+    this.lastStanzaAt = Date.now()
+    try {
+      socket.ws?.on?.('message', () => { this.lastStanzaAt = Date.now() })
+    } catch {
+      /* the transport does not expose raw events on every version */
+    }
     this.handler = createHandler({ sock: socket, startedAt: Date.now(), label: this.id, options: settings })
 
     socket.ev.on('creds.update', saveCreds)
@@ -388,7 +398,13 @@ export class Session {
     if (!this.sock.user) return // still waiting for the pairing code to be entered
     const ws = this.sock.ws
     const open = ws?.isOpen === true || ws?.readyState === 1 || ws?.readyState === 'open'
-    if (!open) this.#scheduleRestart('socket is not open', 1_000)
+    if (!open) return this.#scheduleRestart('socket is not open', 1_000)
+
+    // WhatsApp pings every 15 s. Two silent minutes means the connection is a
+    // shell: it reports "open" but no message will ever arrive through it.
+    if (this.status === 'open' && Date.now() - this.lastStanzaAt > 120_000) {
+      this.#scheduleRestart('no traffic from WhatsApp for 2 minutes', 1_000)
+    }
   }
 
   async restart() {
