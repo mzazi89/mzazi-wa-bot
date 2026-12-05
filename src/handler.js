@@ -147,5 +147,5 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
     log(`"${command}" answered in ${Date.now() - t0} ms`)
   }
 
-  return { handleMessage, isSelfChat, sentIds }
+  return { handleMessage, sentIds }
 }
