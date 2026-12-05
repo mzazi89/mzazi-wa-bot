@@ -196,6 +196,18 @@ export async function createApp() {
     })
   })
 
+  /**
+   * Owner escape hatch: recent inbound decisions without a dashboard login.
+   * Needs ADMIN_TOKEN, and shows only the last 30 events.
+   */
+  app.get('/api/admin/inbound', async (req, res) => {
+    if (!config.adminToken) return res.status(404).json({ error: 'Not found.' })
+    if (req.get('x-admin-token') !== config.adminToken) return res.status(401).json({ error: 'Not authorised.' })
+    const { listEvents } = await import('./eventLog.js')
+    const { recentInbound } = await import('./inboundLog.js')
+    res.json({ inbound: recentInbound(), events: await listEvents({ type: 'message', limit: 30 }) })
+  })
+
   // ── feature pages (account, bots, plans, admin, announcements) ────────────
   mountRoutes(app, { manager, guard })
 

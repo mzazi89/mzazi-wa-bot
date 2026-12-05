@@ -3,6 +3,7 @@ import { config } from './config.js'
 import { log } from './logger.js'
 import { displayName, extractText, humanUptime, parseCommand } from './utils.js'
 import { recordInbound } from './inboundLog.js'
+import { recordEvent } from './eventLog.js'
 import { isCommand, runCommand } from './commands.js'
 
 /**
@@ -23,10 +24,18 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
     if (sentIds.size > 100) sentIds.delete(sentIds.values().next().value)
   }
 
-  /** True when the chat is this account's own "Message yourself" chat. */
+  const ownIds = () => [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(jidNormalizedUser)
+
+  /**
+   * True when the chat is this account's own "Message yourself" chat.
+   * WhatsApp now addresses some chats with a LID (…@lid) instead of the phone
+   * number, so a plain id comparison misses the self chat entirely.
+   */
   const isSelfChat = (jid) => {
-    const own = [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(jidNormalizedUser)
-    return own.includes(jidNormalizedUser(jid))
+    const own = ownIds()
+    if (own.includes(jidNormalizedUser(jid))) return true
+    if (jid.endsWith('@lid') && sock?.user?.lid) return true
+    return false
   }
 
   async function handleMessage(msg) {
@@ -47,10 +56,20 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
       lagMs: sentAt ? Date.now() - sentAt : null,
     }
 
+    const trace = (action) =>
+      void recordEvent({
+        type: 'message',
+        level: action.startsWith('ignored') ? 'info' : 'success',
+        message: `${isJidGroup(jid) ? 'group' : 'chat'} ${jid}: "${text.slice(0, 60)}" → ${action}`,
+        sessionId: label,
+        userId: null,
+      }).catch(() => {})
+
     // Normally ignore our own messages. Exception: the "Message yourself" chat,
     // which is how most people test a bot that runs on their own number.
     if (msg.key.fromMe && !isSelfChat(jid)) {
-      recordInbound({ ...base, action: 'ignored: own message in another chat' })
+      recordInbound({ ...base, action: 'ignored: own message in another chat', ownIds: ownIds() })
+      trace(`ignored: own message (own ids: ${ownIds().join(', ') || 'none'})`)
       return
     }
     if (sentIds.has(msg.key.id)) {
@@ -65,6 +84,7 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
 
     if (isJidGroup(jid) && !respondToGroups) {
       recordInbound({ ...base, action: 'ignored: groups disabled in this bot settings' })
+      trace('ignored: groups disabled in this bot settings')
       return
     }
 
@@ -78,11 +98,13 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
     const { command, args, rest } = parseCommand(text, prefix)
     if (!command) {
       recordInbound({ ...base, action: `ignored: no "${prefix}" prefix` })
+      trace(`ignored: no "${prefix}" prefix`)
       return
     }
 
     if (!isCommand(command)) {
       recordInbound({ ...base, command, action: 'ignored: unknown command' })
+      trace(`ignored: unknown command "${command}"`)
       return
     }
 
@@ -122,10 +144,14 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
       startedAt,
       humanUptime,
     })
-      .then(() => recordInbound({ ...base, command, action: `replied in ${Date.now() - t0} ms` }))
+      .then(() => {
+        recordInbound({ ...base, command, action: `replied in ${Date.now() - t0} ms` })
+        trace(`replied in ${Date.now() - t0} ms`)
+      })
       .catch(async (err) => {
         log(`command "${command}" failed:`, err?.message || err)
         recordInbound({ ...base, command, action: `error: ${err?.message || err}` })
+        trace(`error: ${err?.message || err}`)
         await reply(`Sorry, "${command}" failed: ${err?.message || 'unknown error'}`).catch(() => {})
       })
 
