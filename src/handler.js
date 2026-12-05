@@ -142,6 +142,7 @@ export function createHandler({ sock, startedAt = Date.now(), label = '', option
       text: rest,
       reply,
       startedAt,
+      receivedAt: t0,
       humanUptime,
     })
       .then(() => {

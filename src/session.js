@@ -246,7 +246,7 @@ export class Session {
         this.connectedAt = Date.now()
         this.pairingCode = null
         log(`[${this.id}] connected as ${socket.user?.name || ''} (${socket.user?.id || 'unknown'})`)
-        this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 15))
+        this.#startFlushLoop(Number(process.env.FLUSH_SECONDS ?? 0))
         void recordEvent({ type: 'connection', level: 'success', message: `Linked as ${socket.user?.name || socket.user?.id || 'unknown'}`, sessionId: this.id, userId: this.owner })
       }
 

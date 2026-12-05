@@ -27,7 +27,7 @@ export function isCommand(name) {
 }
 
 export async function runCommand(ctx) {
-  const { command, reply, text, msg, jid, sender, isGroup, sock, startedAt, humanUptime } = ctx
+  const { command, reply, text, msg, jid, sender, isGroup, sock, startedAt, receivedAt, humanUptime } = ctx
 
   switch (command) {
     // ── help / menu ────────────────────────────────────────────────────────
@@ -43,8 +43,10 @@ export async function runCommand(ctx) {
 
     // ── ping ───────────────────────────────────────────────────────────────
     case 'ping': {
-      const ms = Date.now() - startedAt
-      await reply(`Pong! round-trip ${ms} ms`)
+      const sentAt = Number(msg?.messageTimestamp || 0) * 1000
+      const delivery = sentAt ? `${Date.now() - sentAt} ms` : 'unknown'
+      const handled = receivedAt ? `${Date.now() - receivedAt} ms` : '—'
+      await reply(`Pong!\nDelivery: ${delivery}\nHandled in: ${handled}`)
       break
     }
 
